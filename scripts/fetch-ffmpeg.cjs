@@ -21,7 +21,7 @@ const { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSyn
 const { tmpdir, cpus } = require('node:os')
 const { join } = require('node:path')
 
-const FFMPEG_VERSION = '9.0'
+const FFMPEG_VERSION = '9.1'
 const BTBN = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest'
 const BTBN_BUILD = `ffmpeg-n${FFMPEG_VERSION}-latest`
 const ROOT = join(__dirname, '..')

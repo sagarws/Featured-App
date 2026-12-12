@@ -161,3 +161,7 @@ resources/ffmpeg/
 # Recorder: macOS helpers compiled by scripts/build-native-mac.cjs
 resources/native/
 .electron-dist/
+
+# local code-signing secrets (never commit)
+.featured-app-signing/
+*.p12

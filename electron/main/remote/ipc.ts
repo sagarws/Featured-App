@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, shell, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, shell, systemPreferences, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { REMOTE_IPC } from '@shared/constants/channels'
 import type { Result } from '@shared/types/agent'
 import type { ConnectRequest, QualityPreset, RemotePermission, RemoteSettings } from '@shared/types/remote'
@@ -146,12 +146,29 @@ export const registerRemoteIpc = (): void => {
     store.forgetSavedPassword(deviceId(id))
     service.notify()
   })
+  // The one place a saved password leaves the main process: on request, to the
+  // main window, after Touch ID where the Mac has it.
+  handle(REMOTE_IPC.revealSavedPassword, ['main'], async (_e, id) => {
+    const device = deviceId(id)
+    const password = store.getSavedPassword(device)
+    if (!password) throw new Error('No saved password for this computer.')
+    if (process.platform === 'darwin' && systemPreferences.canPromptTouchID()) {
+      const name = store.savedDevice(device)?.name ?? device
+      await systemPreferences.promptTouchID(`show the saved password for ${name}`).catch(() => {
+        throw new Error('Cancelled.')
+      })
+    }
+    logger.info(`[remote] saved password for ${device} shown`)
+    return password
+  })
   handle(REMOTE_IPC.forgetAllSavedPasswords, ['main'], () => {
     store.forgetAllSavedPasswords()
     service.notify()
   })
   handle(REMOTE_IPC.revokeDevice, ['main'], (_e, id) => service.revokeDevice(deviceId(id)))
   handle(REMOTE_IPC.revokeAll, ['main'], () => service.revokeAll())
+  handle(REMOTE_IPC.trustDevice, ['main'], (_e, id) => service.trustDevice(deviceId(id)))
+  handle(REMOTE_IPC.untrustDevice, ['main'], (_e, id) => service.untrustDevice(deviceId(id)))
   handle(REMOTE_IPC.unblockDevice, ['main'], (_e, id) => {
     store.unblockDevice(deviceId(id))
     service.notify()

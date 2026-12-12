@@ -2,7 +2,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSy
 import { hostname, networkInterfaces, release } from 'node:os'
 import { dirname, join } from 'node:path'
 import { app, safeStorage } from 'electron'
-import type { AuthorizedDevice, DeviceIdentityInfo, HistoryEntry, RemotePlatform, RemoteSettings, SavedDevice } from '@shared/types/remote'
+import type { AuthorizedDevice, DeviceIdentityInfo, HistoryEntry, RemotePermission, RemotePlatform, RemoteSettings, SavedDevice, SessionMinutes } from '@shared/types/remote'
 import { isDeviceId, parseDeviceId, sanitiseRemoteSettings } from '@shared/utils/remote'
 import { readDurableJson, writeDurableJson } from '../durableJson'
 import { logger } from '../logger'
@@ -306,11 +306,67 @@ export const recordAuthorized = (peer: { id: string; name: string; fingerprint: 
   const current = readDevices()
   const now = Date.now()
   const existing = current.authorized.find(d => d.id === peer.id)
-  const entry: AuthorizedDevice = { id: peer.id, name: peer.name, fingerprint: peer.fingerprint, firstSeen: existing?.firstSeen ?? now, lastSeen: now }
+  // Keep a trust the owner set (same key only); a changed key drops it.
+  const keepTrust = existing?.trusted && existing.fingerprint === peer.fingerprint
+  const entry: AuthorizedDevice = {
+    id: peer.id,
+    name: peer.name,
+    fingerprint: peer.fingerprint,
+    firstSeen: existing?.firstSeen ?? now,
+    lastSeen: now,
+    ...(keepTrust ? { trusted: true, trustedPermission: existing.trustedPermission } : {})
+  }
   writeDevices({ ...current, authorized: [entry, ...current.authorized.filter(d => d.id !== peer.id)].slice(0, 500) })
 }
 
-/** Revoke: off the authorised list and onto the blocked list. */
+/**
+ * Mark an already-connected device as trusted: it then connects with no
+ * password and no approval. Pins the key fingerprint it is trusted under, so a
+ * different key with the same ID is refused by trustGrant().
+ */
+export const trustDevice = (peer: { id: string; name: string; fingerprint: string }, permission: RemotePermission): void => {
+  const current = readDevices()
+  const now = Date.now()
+  const existing = current.authorized.find(d => d.id === peer.id)
+  const entry: AuthorizedDevice = {
+    id: peer.id,
+    name: peer.name || existing?.name || peer.id,
+    fingerprint: peer.fingerprint,
+    firstSeen: existing?.firstSeen ?? now,
+    lastSeen: now,
+    trusted: true,
+    trustedPermission: permission
+  }
+  writeDevices({ ...current, authorized: [entry, ...current.authorized.filter(d => d.id !== peer.id)].slice(0, 500) })
+}
+
+/** Stop trusting a device (it stays authorised/listed, but must use a password or approval again). */
+export const untrustDevice = (id: string): void => {
+  const current = readDevices()
+  if (!current.authorized.some(d => d.id === id && d.trusted)) return
+  writeDevices({
+    ...current,
+    authorized: current.authorized.map(d => {
+      if (d.id !== id) return d
+      const next: AuthorizedDevice = { id: d.id, name: d.name, fingerprint: d.fingerprint, firstSeen: d.firstSeen, lastSeen: d.lastSeen, trusted: false }
+      return next
+    })
+  })
+}
+
+/**
+ * What a trusted device may do right now, or null. Refuses unless the exact
+ * pinned key matches and the device is not blocked: a changed key (reinstall,
+ * or impersonation) must be trusted again deliberately.
+ */
+export const trustGrant = (id: string, fingerprint: string): { permission: RemotePermission; minutes: SessionMinutes } | null => {
+  if (isBlocked(id)) return null
+  const entry = readDevices().authorized.find(d => d.id === id)
+  if (!entry || !entry.trusted || entry.fingerprint !== fingerprint) return null
+  return { permission: entry.trustedPermission === 'view' ? 'view' : 'control', minutes: getRemoteSettings().defaultMinutes }
+}
+
+/** Revoke: off the authorised list and onto the blocked list, and no longer trusted. */
 export const blockDevice = (peer: { id: string; name: string; fingerprint: string }): void => {
   const current = readDevices()
   const now = Date.now()

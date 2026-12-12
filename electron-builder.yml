@@ -108,6 +108,16 @@ mac:
         - x64
         - arm64
   artifactName: Featured-App-${arch}.${ext}
+  # Stable self-signed identity (in the login Keychain; .p12 backup in
+  # ~/.featured-app-signing). It is NOT Apple-notarized — Gatekeeper still
+  # warns on a new Mac (right-click → Open once) — but because every build
+  # carries the same certificate, the app's designated requirement never
+  # changes, so macOS keeps Screen Recording / Accessibility permissions
+  # across auto-updates. Set CSC_IDENTITY_AUTO_DISCOVERY=false is not needed:
+  # the name below is matched exactly. To switch to an Apple Developer ID
+  # later, replace this one line. A build machine without this cert must
+  # import the .p12 first (see docs/SIGNING.md) or signing fails.
+  identity: Featured App Self-Signed
   hardenedRuntime: true
   gatekeeperAssess: false
   entitlements: build/entitlements.mac.plist

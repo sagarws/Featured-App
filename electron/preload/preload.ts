@@ -272,11 +272,15 @@ const api = {
     refreshDiscovery: (): Promise<Result> => ipcRenderer.invoke(REMOTE_IPC.refreshDiscovery),
     updateDevice: (id: string, patch: { name?: string; favorite?: boolean }): Promise<Result> => ipcRenderer.invoke(REMOTE_IPC.updateDevice, id, patch),
     forgetDevice: (id: string): Promise<Result> => ipcRenderer.invoke(REMOTE_IPC.forgetDevice, id),
-    /** Saved passwords for other computers: the renderer only ever sees which IDs have one (RemoteStatus.savedPasswords). */
+    /** Saved passwords for other computers: the status lists only which IDs have one (RemoteStatus.savedPasswords). */
     forgetSavedPassword: (id: string): Promise<Result> => ipcRenderer.invoke(REMOTE_IPC.forgetSavedPassword, id),
+    /** Shows one saved password on request (Touch ID first where the Mac has it). */
+    revealSavedPassword: (id: string): Promise<Result<string>> => ipcRenderer.invoke(REMOTE_IPC.revealSavedPassword, id),
     forgetAllSavedPasswords: (): Promise<Result> => ipcRenderer.invoke(REMOTE_IPC.forgetAllSavedPasswords),
     revokeDevice: (id: string): Promise<Result> => ipcRenderer.invoke(REMOTE_IPC.revokeDevice, id),
     revokeAll: (): Promise<Result> => ipcRenderer.invoke(REMOTE_IPC.revokeAll),
+    trustDevice: (id: string): Promise<Result> => ipcRenderer.invoke(REMOTE_IPC.trustDevice, id),
+    untrustDevice: (id: string): Promise<Result> => ipcRenderer.invoke(REMOTE_IPC.untrustDevice, id),
     unblockDevice: (id: string): Promise<Result> => ipcRenderer.invoke(REMOTE_IPC.unblockDevice, id),
     probe: (target: string): Promise<Result<{ id: string; name: string; os: string; fingerprint: string; attended: boolean; unattended: boolean; busy: boolean; route: string; ms: number }>> =>
       ipcRenderer.invoke(REMOTE_IPC.probe, target),

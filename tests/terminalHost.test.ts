@@ -115,6 +115,7 @@ const startComputer = async (agent: FakeAgent | null, limiter = new AuthLimiter(
     identity: () => identity,
     attended: () => false,
     unattended: () => null,
+    trusted: () => null,
     busy: () => false,
     isBlocked: () => false,
     canShareScreen: () => true,

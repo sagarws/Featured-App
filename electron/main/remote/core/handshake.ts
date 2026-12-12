@@ -60,6 +60,7 @@ export type DenyCode =
   | 'busy'
   | 'not-accepting'
   | 'unattended-off'
+  | 'not-trusted'
   | 'timeout'
   | 'no-session'
   | 'screen-permission'
@@ -83,6 +84,7 @@ const DENY_MESSAGES: Record<DenyCode, string> = {
   busy: 'The other computer is already in a remote session.',
   'not-accepting': 'The other computer does not accept remote connections.',
   'unattended-off': 'Unattended access is off on the other computer. Connect without a password to ask the person there.',
+  'not-trusted': 'This device is not a trusted device on the other computer. Connect once the normal way, then trust it there.',
   timeout: 'Nobody answered the request at the other computer.',
   'no-session': 'The session is over and cannot be resumed.',
   'screen-permission': 'The other computer has not allowed this app to share its screen (macOS Screen Recording).'
@@ -191,7 +193,13 @@ export interface GrantPayload {
 export interface NewSession {
   channel: Channel
   peer: PeerInfo
-  method: 'password' | 'attended'
+  method: 'password' | 'attended' | 'trusted'
+  permission: RemotePermission
+  minutes: SessionMinutes
+}
+
+/** What a trusted device may do when it connects with no password or approval. */
+export interface TrustGrant {
   permission: RemotePermission
   minutes: SessionMinutes
 }
@@ -215,6 +223,12 @@ export interface HostPolicy {
   terminal?: (link: TerminalLink) => Promise<void> | void
   attended: () => boolean
   unattended: () => UnattendedSecret | null
+  /**
+   * Is this already-authenticated peer a trusted device? Its key is proven by
+   * the handshake; return what it may do (no password, no approval), or null
+   * when it is not trusted (or its pinned key no longer matches, or blocked).
+   */
+  trusted: (peer: PeerInfo) => TrustGrant | null
   /**
    * Is a session in the way? With `peerId`: a session of that same device does
    * not count — its new connection replaces the stale one (see grant()).
@@ -325,6 +339,19 @@ export const runHostHandshake = async (socket: Duplex, address: string, policy: 
     if (policy.busy(peer.id)) return deny(channel, 'busy')
     if (!policy.canShareScreen()) return deny(channel, 'screen-permission')
 
+    if (method === 'trusted') {
+      // The peer's key is already proven (verifyTranscript above). The host
+      // decides whether that exact pinned key is a trusted device.
+      const grant = policy.trusted(peer)
+      if (!grant) {
+        policy.audit('auth-failed', peer, 'Not a trusted device.')
+        return deny(channel, 'not-trusted')
+      }
+      policy.limiter.success(limitKeys)
+      const payload = policy.grant({ channel, peer, method: 'trusted', permission: grant.permission, minutes: grant.minutes })
+      return sendGrant(channel, payload, 'trusted')
+    }
+
     if (method === 'password') {
       if (!unattended) return deny(channel, 'unattended-off')
       const proof = b64(msg['proof'], 32)
@@ -395,7 +422,7 @@ export interface Granted {
   resumeToken: Buffer
   permission: RemotePermission
   expiresInMs: number | null
-  method: 'password' | 'attended' | 'resume'
+  method: 'password' | 'attended' | 'resume' | 'trusted'
   raw: WireMessage
 }
 
@@ -406,6 +433,8 @@ export interface ClientOptions {
   expectedId?: string
   /** Fingerprint pinned on an earlier connection; a different key is refused. */
   pinnedFingerprint?: string
+  /** Connect as a trusted device: no password, no approval. Denied 'not-trusted' if the host has not trusted this key. */
+  trusted?: boolean
   password?: string
   requestPermission?: RemotePermission
   resume?: { sessionId: string; token: Buffer }
@@ -476,6 +505,8 @@ export const runClientHandshake = async (socket: Duplex, address: string, option
       auth['method'] = 'resume'
       auth['sessionId'] = options.resume.sessionId
       auth['proof'] = resumeProof(options.resume.token, transcript).toString('base64')
+    } else if (options.trusted) {
+      auth['method'] = 'trusted'
     } else if (options.password) {
       if (!host.unattended || !kdfRaw) throw new RemoteError('unattended-off', denyMessage('unattended-off'))
       const salt = b64(kdfRaw['salt'])
@@ -513,7 +544,7 @@ export const runClientHandshake = async (socket: Duplex, address: string, option
             resumeToken: token,
             permission: msg['permission'] === 'view' ? 'view' : 'control',
             expiresInMs: typeof expires === 'number' && expires > 0 ? expires : null,
-            method: msg['method'] === 'password' ? 'password' : msg['method'] === 'resume' ? 'resume' : 'attended',
+            method: msg['method'] === 'password' ? 'password' : msg['method'] === 'resume' ? 'resume' : msg['method'] === 'trusted' ? 'trusted' : 'attended',
             raw: msg
           }
         }

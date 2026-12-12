@@ -127,6 +127,10 @@ export interface AuthorizedDevice {
   fingerprint: string
   firstSeen: number
   lastSeen: number
+  /** Trusted device: connects with no password and no approval (its pinned key is enough). */
+  trusted?: boolean
+  /** What it may do when it connects as trusted. */
+  trustedPermission?: RemotePermission
 }
 
 export type HistoryEvent =
@@ -169,7 +173,7 @@ export interface RemoteSessionInfo {
   address: string
   permission: RemotePermission
   /** Password (unattended) or accepted by the person at the host. */
-  method: 'password' | 'attended'
+  method: 'password' | 'attended' | 'trusted'
   state: SessionState
   startedAt: number
   /** Epoch ms in this computer's clock; null = unlimited. */

@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Box, Button, Chip, IconButton, Paper, Stack, Tab, Tabs, TextField, Tooltip, Typography } from '@mui/material'
-import { DeleteOutline, EditOutlined, KeyOffOutlined, KeyOutlined, RefreshOutlined, ReplayOutlined, Star, StarBorder } from '@mui/icons-material'
+import { ContentCopyOutlined, DeleteOutline, EditOutlined, VisibilityOffOutlined, VisibilityOutlined, KeyOffOutlined, KeyOutlined, RefreshOutlined, ReplayOutlined, Star, StarBorder } from '@mui/icons-material'
 import toast from 'react-hot-toast'
 import type { RemoteStatus } from '@shared/types/remote'
 import { platformLabel } from '@shared/utils/remote'
@@ -13,10 +13,24 @@ const DevicesCard = ({ status, onPick, onReconnect }: { status: RemoteStatus; on
   const api = window.printAgent.remote
   const [view, setView] = useState<View>(status.discovered.length ? 'network' : 'saved')
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null)
+  // A saved password shown on request; hidden again after 30 seconds.
+  const [revealed, setRevealed] = useState<{ id: string; password: string } | null>(null)
+  useEffect(() => {
+    if (!revealed) return
+    const timer = setTimeout(() => setRevealed(null), 30_000)
+    return () => clearTimeout(timer)
+  }, [revealed])
   const online = new Set(status.discovered.map(d => d.id))
   const withPassword = new Set(status.savedPasswords)
   const saved = [...status.saved].sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.name.localeCompare(b.name))
   const recent = status.saved.filter(d => d.lastConnectedAt).sort((a, b) => (b.lastConnectedAt ?? 0) - (a.lastConnectedAt ?? 0)).slice(0, 10)
+
+  const toggleReveal = async (id: string) => {
+    if (revealed?.id === id) return setRevealed(null)
+    const r = await api.revealSavedPassword(id)
+    if (r.ok) setRevealed({ id, password: r.value })
+    else if (r.error !== 'Cancelled.') toast.error(r.error ?? 'Failed')
+  }
 
   const act = async (call: Promise<{ ok: boolean; error?: string }>) => {
     const r = await call
@@ -84,6 +98,20 @@ const DevicesCard = ({ status, onPick, onReconnect }: { status: RemoteStatus; on
                       <KeyOutlined color='action' sx={{ fontSize: 16, ml: 1, verticalAlign: 'middle' }} />
                     </Tooltip>
                   )}
+                  {revealed?.id === row.id && (
+                    <>
+                      <Chip size='small' label={revealed.password} sx={{ ml: 1, fontFamily: 'ui-monospace, Menlo, Consolas, monospace', height: 20 }} />
+                      <Tooltip title='Copy password'>
+                        <IconButton
+                          size='small'
+                          sx={{ ml: 0.5, p: 0.25 }}
+                          onClick={() => void navigator.clipboard.writeText(revealed.password).then(() => toast.success('Password copied'))}
+                        >
+                          <ContentCopyOutlined sx={{ fontSize: 14 }} />
+                        </IconButton>
+                      </Tooltip>
+                    </>
+                  )}
                 </Typography>
               )}
               <Typography variant='caption' color='text.secondary' noWrap component='div'>
@@ -92,6 +120,13 @@ const DevicesCard = ({ status, onPick, onReconnect }: { status: RemoteStatus; on
             </Box>
             {row.saved && (
               <>
+                <Tooltip title={!withPassword.has(row.id) ? 'No saved password for this computer' : revealed?.id === row.id ? 'Hide password' : 'Show saved password'}>
+                  <span>
+                    <IconButton size='small' disabled={!withPassword.has(row.id)} onClick={() => void toggleReveal(row.id)}>
+                      {revealed?.id === row.id ? <VisibilityOffOutlined fontSize='small' /> : <VisibilityOutlined fontSize='small' />}
+                    </IconButton>
+                  </span>
+                </Tooltip>
                 <Tooltip title={row.saved.favorite ? 'Unfavourite' : 'Favourite'}>
                   <IconButton size='small' onClick={() => void act(api.updateDevice(row.id, { favorite: !row.saved!.favorite }))}>
                     {row.saved.favorite ? <Star fontSize='small' color='warning' /> : <StarBorder fontSize='small' />}

@@ -21,6 +21,13 @@ const SessionsTab = ({ status }: { status: RemoteStatus }) => {
     const r = await call
     if (!r.ok) toast.error(r.error ?? 'Failed')
   }
+  const trustedIds = new Set(status.authorized.filter(d => d.trusted).map(d => d.id))
+  const toggleTrust = async (s: RemoteSessionInfo) => {
+    const trusted = trustedIds.has(s.peerId)
+    const r = await (trusted ? api.untrustDevice(s.peerId) : api.trustDevice(s.peerId))
+    if (!r.ok) toast.error(r.error ?? 'Failed')
+    else toast.success(trusted ? `${s.peerName} is no longer trusted` : `${s.peerName} trusted — connects with no password`)
+  }
 
   const timer = (s: RemoteSessionInfo) => (s.expiresAt === null ? 'Unlimited' : `${formatRemaining(s.expiresAt - now)} left`)
   const stateChip = (s: RemoteSessionInfo) => (
@@ -58,7 +65,7 @@ const SessionsTab = ({ status }: { status: RemoteStatus }) => {
                   {s.peerName} <Typography component='span' variant='caption' color='text.secondary'>{s.peerId} · {s.address}</Typography>
                 </Typography>
                 <Typography variant='caption' color='text.secondary'>
-                  {s.method === 'password' ? 'Unattended' : 'Accepted by you'} · {s.permission === 'control' ? 'Full control' : 'View only'} · {timer(s)}
+                  {s.method === 'password' ? 'Unattended' : s.method === 'trusted' ? 'Trusted device' : 'Accepted by you'} · {s.permission === 'control' ? 'Full control' : 'View only'} · {timer(s)}
                 </Typography>
               </Box>
               {stateChip(s)}
@@ -66,6 +73,9 @@ const SessionsTab = ({ status }: { status: RemoteStatus }) => {
                 <>
                   <Button size='small' onClick={() => void act(api.setSessionPermission(s.sessionId, s.permission === 'control' ? 'view' : 'control'))}>
                     {s.permission === 'control' ? 'View only' : 'Allow control'}
+                  </Button>
+                  <Button size='small' color={trustedIds.has(s.peerId) ? 'success' : 'primary'} onClick={() => void toggleTrust(s)}>
+                    {trustedIds.has(s.peerId) ? 'Trusted' : 'Trust device'}
                   </Button>
                   <Button size='small' startIcon={<MoreTimeOutlined />} onClick={e => setExtend({ id: s.sessionId, anchor: e.currentTarget })}>
                     Extend

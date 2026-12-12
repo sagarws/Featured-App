@@ -69,7 +69,7 @@ export class HostSession {
   constructor(
     private readonly ctx: RemoteContext,
     readonly peer: PeerInfo,
-    readonly method: 'password' | 'attended',
+    readonly method: 'password' | 'attended' | 'trusted',
     public permission: RemotePermission,
     minutes: SessionMinutes,
     channel: Channel
@@ -120,7 +120,7 @@ export class HostSession {
       if (this.state !== 'ended') this.end('Screen sharing stopped on this computer.')
     })
     this.ticker = setInterval(() => this.tick(), 1000)
-    this.ctx.history({ direction: 'incoming', event: 'connected', peerId: this.peer.id, peerName: this.peer.name, address: this.peer.address, detail: `${this.method === 'password' ? 'Unattended' : 'Accepted'} · ${this.permission === 'control' ? 'full control' : 'view only'} · ${this.expiresAt ? minutesLabel(Math.round((this.expiresAt - this.startedAt) / 60_000) as SessionMinutes) : 'unlimited'}` })
+    this.ctx.history({ direction: 'incoming', event: 'connected', peerId: this.peer.id, peerName: this.peer.name, address: this.peer.address, detail: `${this.method === 'password' ? 'Unattended' : this.method === 'trusted' ? 'Trusted device' : 'Accepted'} · ${this.permission === 'control' ? 'full control' : 'view only'} · ${this.expiresAt ? minutesLabel(Math.round((this.expiresAt - this.startedAt) / 60_000) as SessionMinutes) : 'unlimited'}` })
     void this.ctx.injector.check().then(() => this.sendInputStatus())
     // Connecting to a computer that is already locked.
     if (this.ctx.hostLocked()) this.setLocked(true)

@@ -19,7 +19,7 @@ import { parseConnectTarget, passwordProblem } from '@shared/utils/remote'
 import { logger } from '../logger'
 import { screenPermission } from '../recorder/capture'
 import { getWindow } from '../window'
-import { DEFAULT_KDF, kdfParamsAcceptable, legacyDeviceIdFromPublicKey, passwordVerifier } from './core/crypto'
+import { DEFAULT_KDF, fingerprintOf, kdfParamsAcceptable, legacyDeviceIdFromPublicKey, passwordVerifier } from './core/crypto'
 import { RemoteError, runClientHandshake, runHostHandshake, type HostInfo, type HostPolicy, type PeerInfo, type TerminalLink, type UnattendedSecret } from './core/handshake'
 import { AuthLimiter, WindowCounter } from './core/limiter'
 import { onRelayIce, RelayHost } from './core/relayClient'
@@ -288,6 +288,7 @@ const policy: HostPolicy = {
   identity: () => store.localIdentity(),
   attended: () => settings().enabled,
   unattended: unattendedSecret,
+  trusted: peer => (settings().enabled ? store.trustGrant(peer.id, fingerprintOf(peer.publicKey)) : null),
   busy: peerId => [...hostSessions.values()].some(s => s.state !== 'ended' && s.peer.id !== peerId),
   isBlocked: id => store.isBlocked(id),
   canShareScreen: () => {
@@ -305,7 +306,7 @@ const policy: HostPolicy = {
     }
     const host = new HostSession(ctx, session.peer, session.method, session.permission, session.minutes, session.channel)
     hostSessions.set(host.id, host)
-    if (session.method === 'password') store.recordAuthorized(session.peer)
+    if (session.method === 'password' || session.method === 'trusted') store.recordAuthorized(session.peer)
     return {
       sessionId: host.id,
       resumeToken: host.resumeToken,
@@ -744,6 +745,32 @@ export const revokeDevice = (id: string): void => {
   store.blockDevice({ id, name: known?.name ?? session?.peer.name ?? id, fingerprint: known?.fingerprint ?? session?.peer.fingerprint ?? '' })
   for (const s of hostSessions.values()) if (s.peer.id === id) s.end('Access was revoked by the owner.', 'revoked')
   history({ direction: 'incoming', event: 'revoked', peerId: id, peerName: known?.name ?? '', address: '', detail: 'Device blocked.' })
+  notify()
+}
+
+/**
+ * Trust a device: afterwards it connects with no password and no approval.
+ * The fingerprint comes from a live session (its key just proved itself) or
+ * from the authorised list (pinned on an earlier password connection), so a
+ * device that never connected cannot be trusted. Full control.
+ */
+export const trustDevice = (id: string): boolean => {
+  const session = [...hostSessions.values()].find(s => s.peer.id === id && s.state !== 'ended')
+  const known = store.authorizedDevices().find(d => d.id === id)
+  const fingerprint = session?.peer.fingerprint ?? known?.fingerprint
+  if (!fingerprint) return false
+  const name = session?.peer.name ?? known?.name ?? id
+  store.trustDevice({ id, name, fingerprint }, 'control')
+  history({ direction: 'incoming', event: 'permission', peerId: id, peerName: name, address: session?.peer.address ?? '', detail: 'Trusted device (full control): connects with no password.' })
+  notify()
+  return true
+}
+
+/** Stop trusting a device: it must use the password or ask again. */
+export const untrustDevice = (id: string): void => {
+  const known = store.authorizedDevices().find(d => d.id === id)
+  store.untrustDevice(id)
+  history({ direction: 'incoming', event: 'permission', peerId: id, peerName: known?.name ?? '', address: '', detail: 'No longer a trusted device.' })
   notify()
 }
 

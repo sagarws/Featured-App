@@ -134,7 +134,16 @@ const SecurityTab = ({ status }: { status: RemoteStatus }) => {
           </Typography>
         )}
         {status.authorized.map(d => (
-          <Row key={d.id} title={`${d.name} · ${d.id}`} hint={`Last connected ${timeAgo(d.lastSeen)} · key ${d.fingerprint}`}>
+          <Row key={d.id} title={`${d.name} · ${d.id}${d.trusted ? ' · Trusted' : ''}`} hint={`Last connected ${timeAgo(d.lastSeen)} · key ${d.fingerprint}${d.trusted ? ' · connects with no password or approval (full control)' : ''}`}>
+            {d.trusted ? (
+              <Button size='small' variant='outlined' onClick={() => void act(api.untrustDevice(d.id), `${d.name} is no longer trusted`)}>
+                Untrust
+              </Button>
+            ) : (
+              <Button size='small' variant='outlined' onClick={() => void act(api.trustDevice(d.id), `${d.name} trusted`)}>
+                Trust device
+              </Button>
+            )}
             <Button size='small' color='error' variant='outlined' onClick={() => void act(api.revokeDevice(d.id), `${d.name} revoked`)}>
               Revoke
             </Button>

@@ -74,6 +74,7 @@ const startHost = async (overrides: Partial<HostPolicy> & { password?: string; a
     identity: () => host,
     attended: () => true,
     unattended: () => (verifier ? { salt, params: FAST_KDF, verifier, permission: 'control', minutes: 30 } : null),
+    trusted: () => null,
     busy: () => false,
     isBlocked: () => false,
     canShareScreen: () => true,
@@ -179,6 +180,38 @@ describe('attended access', () => {
   it('refuses requests when the host does not accept them', async () => {
     const h = await startHost({ attended: () => false })
     await expect(connectTo(h)).rejects.toMatchObject({ code: 'not-accepting' })
+  })
+
+  describe('trusted device', () => {
+    it('connects with no password and no approval', async () => {
+      const h = await startHost({ trusted: () => ({ permission: 'control', minutes: 30 }) })
+      const result = await connectTo(h, { trusted: true })
+      expect(result.granted?.method).toBe('trusted')
+      expect(result.granted?.permission).toBe('control')
+      expect(result.granted?.expiresInMs).toBe(30 * 60_000)
+      // The owner was never asked.
+      expect(h.approvals).toHaveLength(0)
+      expect(h.sessions[0]?.method).toBe('trusted')
+    })
+
+    it('honours a view-only trust', async () => {
+      const h = await startHost({ trusted: () => ({ permission: 'view', minutes: 0 }) })
+      const result = await connectTo(h, { trusted: true })
+      expect(result.granted?.permission).toBe('view')
+      expect(result.granted?.expiresInMs).toBeNull()
+    })
+
+    it('refuses a device that is not trusted', async () => {
+      const h = await startHost({ trusted: () => null })
+      await expect(connectTo(h, { trusted: true })).rejects.toMatchObject({ code: 'not-trusted' })
+      expect(h.sessions).toHaveLength(0)
+      expect(h.approvals).toHaveLength(0)
+    })
+
+    it('refuses a blocked device even if trusted', async () => {
+      const h = await startHost({ trusted: () => ({ permission: 'control', minutes: 30 }), isBlocked: id => id === client.id })
+      await expect(connectTo(h, { trusted: true })).rejects.toMatchObject({ code: 'blocked' })
+    })
   })
 
   it('refuses a blocked device without asking', async () => {
