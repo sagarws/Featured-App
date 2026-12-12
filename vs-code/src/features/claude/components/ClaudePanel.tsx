@@ -2,7 +2,8 @@ import { StackActions, useNavigation } from '@react-navigation/native';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { join, shellQuote } from '../../../services/remote/paths';
-import { describeError, ssh } from '../../../services/ssh';
+import { hostFor, isLocal } from '../../../services/host';
+import { describeError } from '../../../services/ssh';
 import { Banner, Button, IconButton, SectionHeader } from '../../../shared/components/controls';
 import { dialog } from '../../../shared/components/dialogs';
 import { Icon } from '../../../shared/components/Icon';
@@ -62,7 +63,7 @@ export function ClaudePanel({ pid, visible }: { pid: string; visible: boolean })
       const minutes = Math.max(1, Math.ceil((Date.now() - focus.createdAt) / 60000) + 1);
       const prune = excludes.filter(d => /^[\w.@+-]+$/.test(d)).map(d => `-name ${shellQuote(d)}`).join(' -o ');
       const cmd = `cd ${shellQuote(project.root)} && find . ${prune ? `\\( ${prune} \\) -prune -o ` : ''}-type f -mmin -${minutes} -print 2>/dev/null | head -n 200`;
-      const r = await ssh.exec(project.connectionId, cmd, { timeoutMs: 30000 });
+      const r = await hostFor(project.connectionId).exec(cmd, { timeoutMs: 30000 });
       setChanged(r.stdout.split('\n').filter(Boolean).map(p => p.replace(/^\.\//, '')));
     } catch {
       setChanged(null);
@@ -79,6 +80,7 @@ export function ClaudePanel({ pid, visible }: { pid: string; visible: boolean })
   }, [visible, focus, conn.status, loadChanged]);
 
   if (!project) return null;
+  const onPhone = isLocal(project.connectionId);
 
   const start = async () => {
     const id = await startTerminal(pid, { kind: 'claude' });
@@ -97,7 +99,7 @@ export function ClaudePanel({ pid, visible }: { pid: string; visible: boolean })
     if (choice === 'open') useWorkspace.getState().openSession(t.id);
     if (choice === 'restart') await restart(t.id);
     if (choice === 'stop') {
-      const ok = await dialog.confirm({ title: `Stop ${t.title}?`, message: 'Claude CLI is ended on the server.', confirmText: 'Stop', destructive: true });
+      const ok = await dialog.confirm({ title: `Stop ${t.title}?`, message: onPhone ? 'Claude CLI is ended on this phone.' : 'Claude CLI is ended on the server.', confirmText: 'Stop', destructive: true });
       if (ok) await closeSession(t.id);
     }
   };
@@ -109,20 +111,30 @@ export function ClaudePanel({ pid, visible }: { pid: string; visible: boolean })
         <View style={s.flex}>
           <Text style={s.heroTitle}>Claude CLI</Text>
           <Text style={s.heroSub} numberOfLines={2}>
-            {connection?.name ?? '—'} · {project.root}
+            {onPhone ? 'This phone' : connection?.name ?? '—'} · {project.root}
           </Text>
         </View>
       </View>
 
-      {detect.state === 'checking' ? <Banner kind="info" text={conn.status === 'connected' ? 'Looking for claude on the server…' : 'Connect to check for Claude CLI.'} /> : null}
+      {detect.state === 'checking' ? <Banner kind="info" text={onPhone ? 'Looking for claude in this phone’s Linux environment…' : conn.status === 'connected' ? 'Looking for claude on the server…' : 'Connect to check for Claude CLI.'} /> : null}
       {detect.state === 'found' ? (
         <Banner kind="info" text={`Installed: ${detect.path}${detect.version ? ` (${detect.version})` : ''}`} />
       ) : null}
       {detect.state === 'missing' ? (
         <Banner
           kind="warning"
-          text={'Claude CLI was not found in the login shell PATH on the server. Install it there (in a terminal):\nnpm install -g @anthropic-ai/claude-code\nthen run `claude` once to sign in.'}
-          action={<Button title="Check again" compact variant="secondary" onPress={check} />}
+          text={
+            onPhone
+              ? 'Claude CLI is not installed in this phone’s Linux environment. Install it under Linux environment → Tools → Claude CLI, then sign in in the first session. It runs on this phone, never on a server.'
+              : 'Claude CLI was not found in the login shell PATH on the server. Install it there (in a terminal):\nnpm install -g @anthropic-ai/claude-code\nthen run `claude` once to sign in.'
+          }
+          action={
+            onPhone ? (
+              <Button title="Set up" compact variant="secondary" onPress={() => navigation.dispatch(StackActions.push('Runtime'))} />
+            ) : (
+              <Button title="Check again" compact variant="secondary" onPress={check} />
+            )
+          }
         />
       ) : null}
       {detect.state === 'error' ? <Banner kind="error" text={detect.message} action={<Button title="Retry" compact variant="secondary" onPress={check} />} /> : null}
@@ -131,7 +143,7 @@ export function ClaudePanel({ pid, visible }: { pid: string; visible: boolean })
         <Button title="New Claude session" icon="sparkle" onPress={start} disabled={conn.status !== 'connected'} />
         <Text style={s.help}>
           Runs the real `claude` executable in a terminal in the project folder, with your Claude account and permission prompts. Approve or deny
-          actions in the terminal. {tmuxNote(conn.hasTmux)}
+          actions in the terminal. {onPhone ? 'Runs on this phone and keeps running in the background while the session is open.' : tmuxNote(conn.hasTmux)}
         </Text>
       </View>
 

@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, SectionList, StyleSheet, Text, TextInput, View } from 'react-native';
-import { RemoteFs } from '../../../services/remote/fs';
+import { WorkspaceFs } from '../../../services/workspace/fs';
 import { basename, dirname, join } from '../../../services/remote/paths';
-import { replaceInText, searchText, type SearchFileResult } from '../../../services/remote/search';
+import { hostFor } from '../../../services/host';
+import { replaceInText, type SearchFileResult } from '../../../services/remote/search';
 import { describeError } from '../../../services/ssh';
 import { Banner, Button, IconButton } from '../../../shared/components/controls';
 import { dialog, toast } from '../../../shared/components/dialogs';
@@ -59,7 +60,7 @@ export function SearchPanel({ pid }: { pid: string }) {
     const id = setTimeout(async () => {
       setBusy(true);
       try {
-        const res = await searchText(project.connectionId, project.root, { ...opts, excludes, maxResults: MAX_RESULTS });
+        const res = await hostFor(project.connectionId).searchText(project.root, { ...opts, excludes, maxResults: MAX_RESULTS });
         if (my === seq.current) {
           setResults(res);
           setError(null);
@@ -95,7 +96,7 @@ export function SearchPanel({ pid }: { pid: string }) {
       destructive: true,
     });
     if (!ok) return;
-    const fs = new RemoteFs(project.connectionId, project.root);
+    const fs = new WorkspaceFs(project.connectionId, project.root);
     let changed = 0;
     const failed: string[] = [];
     setBusy(true);

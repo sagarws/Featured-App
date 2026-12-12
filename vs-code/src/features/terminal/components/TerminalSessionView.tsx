@@ -115,7 +115,7 @@ export function TerminalSessionView({ sessionId, visible }: { sessionId: string;
   if (!session) return null;
   const banner =
     session.status === 'disconnected'
-      ? { kind: 'warning' as const, text: session.tmux ? 'Disconnected. The session is still running on the server.' : 'Disconnected.', action: 'Reconnect' }
+      ? { kind: 'warning' as const, text: session.tmux ? 'Disconnected. The session is still running on the server (tmux).' : 'Disconnected.', action: 'Reconnect' }
       : session.status === 'error'
       ? { kind: 'error' as const, text: session.error ?? 'The session failed.', action: 'Retry' }
       : session.status === 'exited'

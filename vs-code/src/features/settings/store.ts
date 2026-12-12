@@ -26,6 +26,9 @@ export interface Settings {
   useTmux: boolean;
   /** Largest file opened in the editor, bytes. */
   maxEditorBytes: number;
+  /** Author of commits made in local projects (remote projects use the server's git config). */
+  gitName: string;
+  gitEmail: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -45,6 +48,8 @@ export const DEFAULT_SETTINGS: Settings = {
   excludes: ['node_modules', '.git', 'build', 'dist', '.next', '.gradle', 'Pods', 'vendor', '__pycache__', '.venv', 'target', 'coverage'],
   useTmux: true,
   maxEditorBytes: 2 * 1024 * 1024,
+  gitName: '',
+  gitEmail: '',
 };
 
 interface SettingsState extends Settings {

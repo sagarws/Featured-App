@@ -1,8 +1,10 @@
+import { hostFor, isLocal } from '../../services/host';
 import { shellQuote } from '../../services/remote/paths';
-import { describeError, ssh, sshEvents } from '../../services/ssh';
+import { describeError, sshEvents } from '../../services/ssh';
 import { toast } from '../../shared/components/dialogs';
 import { newId } from '../../shared/utils/id';
 import { ensureConnected, onConnected, onConnectionLost } from '../connections/service';
+import { local } from '../../services/local';
 import { useConnRuntime } from '../connections/store';
 import { getProject } from '../projects/store';
 import { useSettings } from '../settings/store';
@@ -50,8 +52,16 @@ export async function startTerminal(
     return null;
   }
   const kind = opts.kind ?? 'shell';
+  if (kind === 'claude' && isLocal(p.connectionId)) {
+    // Runs the real Claude CLI inside this app's Linux environment, never on a server.
+    const rt = await local.runtimeStatus().catch(() => null);
+    if (!rt?.installed) {
+      toast('Set up the Linux environment first: Home → Linux environment.', 'error');
+      return null;
+    }
+  }
   const id = newId('t');
-  const useTmux = useSettings.getState().useTmux && !!useConnRuntime.getState().byId[p.connectionId]?.hasTmux;
+  const useTmux = !isLocal(p.connectionId) && useSettings.getState().useTmux && !!useConnRuntime.getState().byId[p.connectionId]?.hasTmux;
   const sameKind = useTerminals.getState().sessions.filter(s => s.projectId === pid && s.kind === kind).length;
   const session: TermSession = {
     id,
@@ -75,7 +85,10 @@ async function open(s: TermSession): Promise<void> {
   const { patch } = useTerminals.getState();
   patch(s.id, { status: 'starting', error: undefined, exitCode: undefined });
   try {
-    await ssh.shellOpen(s.connectionId, s.id, s.cols, s.rows, buildCommand(s, useSettings.getState().defaultShell));
+    // Local: the device shell, started in the folder by the PTY. Remote: the command carries its own cd.
+    // Local: the PTY starts in the folder itself; Claude runs as the session's program.
+    const command = isLocal(s.connectionId) ? (s.kind === 'claude' ? 'exec claude' : '') : buildCommand(s, useSettings.getState().defaultShell);
+    await hostFor(s.connectionId).shellOpen(s.id, s.cols, s.rows, command, s.cwd);
     patch(s.id, { status: 'running' });
   } catch (e) {
     patch(s.id, { status: 'error', error: describeError(e) });
@@ -86,7 +99,7 @@ async function open(s: TermSession): Promise<void> {
 export function writeInput(id: string, data: string) {
   const s = getSession(id);
   if (!s || s.status !== 'running') return false;
-  ssh.shellWrite(id, data);
+  hostFor(s.connectionId).shellWrite(id, data);
   return true;
 }
 
@@ -94,7 +107,7 @@ export function resize(id: string, cols: number, rows: number) {
   const s = getSession(id);
   if (!s || (s.cols === cols && s.rows === rows)) return;
   useTerminals.getState().patch(id, { cols, rows });
-  if (s.status === 'running') ssh.shellResize(id, cols, rows);
+  if (s.status === 'running') hostFor(s.connectionId).shellResize(id, cols, rows);
 }
 
 /** Re-attaches (tmux) or starts the session again. */
@@ -107,9 +120,9 @@ export async function restart(id: string): Promise<void> {
     toast(describeError(e), 'error');
     return;
   }
-  ssh.shellClose(id);
+  hostFor(s.connectionId).shellClose(id);
   if (s.tmux && s.status === 'running') {
-    await ssh.exec(s.connectionId, `tmux kill-session -t ${shellQuote(s.tmux)} 2>/dev/null`).catch(() => undefined);
+    await hostFor(s.connectionId).exec( `tmux kill-session -t ${shellQuote(s.tmux)} 2>/dev/null`).catch(() => undefined);
   }
   termOutput.clear(id);
   note(id, '');
@@ -133,9 +146,9 @@ export async function reconnectSession(id: string): Promise<void> {
 export async function closeSession(id: string): Promise<void> {
   const s = getSession(id);
   if (!s) return;
-  ssh.shellClose(id);
+  hostFor(s.connectionId).shellClose(id);
   if (s.tmux) {
-    await ssh.exec(s.connectionId, `tmux kill-session -t ${shellQuote(s.tmux)} 2>/dev/null`).catch(() => undefined);
+    await hostFor(s.connectionId).exec( `tmux kill-session -t ${shellQuote(s.tmux)} 2>/dev/null`).catch(() => undefined);
   }
   useTerminals.getState().remove(id);
   termOutput.drop(id);
@@ -155,7 +168,15 @@ export function rename(id: string, title: string) {
 
 /** Where Claude CLI is on the server and its version (login shell PATH). */
 export async function detectClaude(connId: string): Promise<{ path: string; version: string } | null> {
-  const r = await ssh.exec(connId, `"\${SHELL:-/bin/sh}" -lic 'command -v claude && claude --version' 2>/dev/null </dev/null`, {
+  if (isLocal(connId)) {
+    // Inside this app's Linux environment (Alpine): reported only if the program runs.
+    const rt = await local.runtimeStatus().catch(() => null);
+    if (!rt?.installed) return null;
+    const v = await local.runtimeExec('command -v claude && claude --version', { timeoutMs: 60000 });
+    const out = v.stdout.split('\n').map(l => l.trim()).filter(Boolean);
+    return v.code === 0 && out[0] ? { path: `${out[0]} (on this phone)`, version: out[1] ?? '' } : null;
+  }
+  const r = await hostFor(connId).exec(`"\${SHELL:-/bin/sh}" -lic 'command -v claude && claude --version' 2>/dev/null </dev/null`, {
     timeoutMs: 30000,
   });
   const lines = r.stdout.split('\n').map(l => l.trim()).filter(Boolean);

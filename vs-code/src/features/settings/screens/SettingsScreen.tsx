@@ -1,16 +1,55 @@
 import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { describeError } from '../../../services/ssh';
 import { Segmented, SectionHeader, ToggleRow } from '../../../shared/components/controls';
-import { dialog } from '../../../shared/components/dialogs';
+import { dialog, toast } from '../../../shared/components/dialogs';
 import { font, radius, spacing, useStyles, useTheme, type Theme } from '../../../theme';
 import { useConnections } from '../../connections/store';
+import { signIn, signOut } from '../../github/service';
+import { useGitHub } from '../../github/store';
+import { LICENSES } from '../licenses';
 import { DEFAULT_SETTINGS, useSettings, type AutoSave, type ThemeMode } from '../store';
 
 export function SettingsScreen() {
   const s = useStyles(makeStyles);
   const st = useSettings();
   const connections = useConnections(x => x.connections);
+  const github = useGitHub(x => x.account);
   const { update } = st;
+
+  const githubSignIn = async () => {
+    const token = await dialog.prompt({
+      title: 'GitHub token',
+      message: 'Paste a personal access token (ghp_… or github_pat_…). It is checked with GitHub, then stored encrypted on this phone.',
+      placeholder: 'github_pat_…',
+      confirmText: 'Sign in',
+      secure: true,
+    });
+    if (!token) return;
+    try {
+      const account = await signIn(token);
+      toast(`Signed in as @${account.login}`, 'success');
+    } catch (e) {
+      toast(describeError(e), 'error');
+    }
+  };
+
+  const githubMenu = async () => {
+    const choice = await dialog.sheet({
+      title: `GitHub: @${github?.login ?? ''}`,
+      actions: [
+        { label: 'Replace token', value: 'replace', icon: 'key' },
+        { label: 'Revoke tokens on github.com', value: 'revoke', icon: 'link-external', hint: 'Opens GitHub’s token settings' },
+        { label: 'Sign out on this phone', value: 'out', icon: 'sign-out', destructive: true },
+      ],
+    });
+    if (choice === 'replace') await githubSignIn();
+    if (choice === 'revoke') await Linking.openURL('https://github.com/settings/personal-access-tokens');
+    if (choice === 'out') {
+      await signOut();
+      toast('Signed out of GitHub on this phone', 'success');
+    }
+  };
 
   const editNumber = async (title: string, value: number, min: number, max: number, apply: (n: number) => void, step = 1) => {
     const v = await dialog.prompt({
@@ -112,6 +151,53 @@ export function SettingsScreen() {
         />
       </View>
 
+      <SectionHeader title="GitHub" />
+      <View style={s.card}>
+        {github ? (
+          <>
+            <Row label="Signed in" value={`@${github.login}${github.scopes.length ? ` · ${github.scopes.join(', ')}` : ''}`} onPress={githubMenu} />
+            <Text style={s.about}>
+              The token is stored encrypted on this phone (Android Keystore) and only sent to github.com, for cloning, pulling and
+              pushing local projects.
+            </Text>
+          </>
+        ) : (
+          <>
+            <Row label="Sign in with a token" value="Not signed in" onPress={githubSignIn} />
+            <Text style={s.about}>
+              Needed only for private repositories and for pushing from local projects. Create a fine-grained personal access
+              token on github.com (Settings → Developer settings) with access to the repositories you need and the
+              “Contents: read and write” permission.
+            </Text>
+          </>
+        )}
+      </View>
+
+      <SectionHeader title="Git (local projects)" />
+      <View style={s.card}>
+        <Row
+          label="Commit author name"
+          value={st.gitName || 'Not set'}
+          onPress={async () => {
+            const v = await dialog.prompt({ title: 'Author name', initial: st.gitName, placeholder: 'Your Name' });
+            if (v !== null) update({ gitName: v.trim() });
+          }}
+        />
+        <Row
+          label="Commit author email"
+          value={st.gitEmail || 'Not set'}
+          onPress={async () => {
+            const v = await dialog.prompt({
+              title: 'Author email',
+              initial: st.gitEmail,
+              placeholder: 'you@example.com',
+              validate: x => (!x.trim() || /^[^\s@]+@[^\s@]+$/.test(x.trim()) ? null : 'Enter an email address'),
+            });
+            if (v !== null) update({ gitEmail: v.trim() });
+          }}
+        />
+      </View>
+
       <SectionHeader title="Connections" />
       <View style={s.card}>
         <Row
@@ -130,9 +216,18 @@ export function SettingsScreen() {
       <SectionHeader title="About" />
       <View style={s.card}>
         <Text style={s.about}>
-          MobileCode — a mobile code editor for remote machines over SSH. Icons: Codicons (CC-BY-4.0, Microsoft). Editor: CodeMirror 6. Terminal:
-          xterm.js. SSH: sshj + BouncyCastle.
+          MobileCode — a mobile code editor for this phone and for remote machines over SSH. Icons: Codicons (CC-BY-4.0, Microsoft).
+          Editor: CodeMirror 6. Terminal: xterm.js. SSH: sshj + BouncyCastle. Git on this phone: Eclipse JGit (EDL-1.0).
         </Text>
+        <Text style={s.label}>Open-source licenses</Text>
+        {LICENSES.map(l => (
+          <Pressable key={l.name} onPress={() => Linking.openURL(l.url)} accessibilityRole="link" style={s.licenseRow}>
+            <Text style={s.licenseName}>{l.name}</Text>
+            <Text style={s.licenseText}>
+              {l.license} · source: {l.url}
+            </Text>
+          </Pressable>
+        ))}
         <Pressable
           onPress={async () => {
             if (await dialog.confirm({ title: 'Reset all settings?', confirmText: 'Reset', destructive: true })) useSettings.setState(DEFAULT_SETTINGS);
@@ -187,5 +282,8 @@ const makeStyles = ({ c }: Theme) =>
     stepText: { color: c.text, fontSize: 20 },
     value: { color: c.text, fontSize: font.md, minWidth: 44, textAlign: 'center', fontFamily: font.mono },
     about: { color: c.textMuted, fontSize: font.sm, lineHeight: 18 },
+    licenseRow: { paddingVertical: spacing.xs },
+    licenseName: { color: c.text, fontSize: font.sm },
+    licenseText: { color: c.textMuted, fontSize: font.xs },
     reset: { color: c.danger, fontSize: font.md, paddingVertical: spacing.md },
   });

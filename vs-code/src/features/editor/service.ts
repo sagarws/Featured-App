@@ -1,4 +1,5 @@
-import { RemoteFs } from '../../services/remote/fs';
+import { changedPlace, isLocal } from '../../services/host';
+import { WorkspaceFs } from '../../services/workspace/fs';
 import { basename, isInside, normalize, relative } from '../../services/remote/paths';
 import { describeError, SshError, toSshError } from '../../services/ssh';
 import { dialog, toast } from '../../shared/components/dialogs';
@@ -8,7 +9,7 @@ import { editorBridge } from './bridge';
 import { languageFor } from './languages';
 import { drafts, fileKey, getProjectTabs, useEditor } from './store';
 
-const fsFor = (p: Project) => new RemoteFs(p.connectionId, p.root);
+const fsFor = (p: Project) => new WorkspaceFs(p.connectionId, p.root);
 const meta = (key: string) => useEditor.getState().meta[key];
 const autoSaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -129,9 +130,9 @@ export async function save(pid: string, path: string, opts: { force?: boolean; q
     const err = toSshError(e);
     if (err.code === 'CONFLICT') {
       const choice = await dialog.sheet({
-        title: `${basename(path)} changed on the server since you opened it.`,
+        title: `${basename(path)} changed ${changedPlace(p?.connectionId)} since you opened it.`,
         actions: [
-          { label: 'Overwrite the server copy', value: 'overwrite', icon: 'save', destructive: true },
+          { label: isLocal(p?.connectionId) ? 'Overwrite it with my version' : 'Overwrite the server copy', value: 'overwrite', icon: 'save', destructive: true },
           { label: 'Discard my changes and reload', value: 'reload', icon: 'refresh' },
           { label: 'Cancel (keep editing)', value: 'cancel', icon: 'close' },
         ],
@@ -200,7 +201,7 @@ export async function checkExternalChange(pid: string, path: string): Promise<vo
     if (meta(key)?.dirty) return;
     editorBridge.post({ type: 'replace', id: key, text: r.binary ? '' : r.content });
     useEditor.getState().setMeta(key, { mtime: r.mtime, size: r.size, externalChange: false });
-    toast(`${basename(path)} changed on the server — reloaded`);
+    toast(`${basename(path)} changed ${changedPlace(p?.connectionId)} — reloaded`);
   } catch {
     // Next check retries.
   }

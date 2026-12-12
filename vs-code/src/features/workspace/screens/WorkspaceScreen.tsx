@@ -132,7 +132,7 @@ export function WorkspaceScreen({ navigation, route }: ScreenProps<'Workspace'>)
     });
     try {
       if (choice === 'saveAll') await saveAll(pid);
-      if (choice === 'home') navigation.navigate('Home');
+      if (choice === 'home') navigation.popTo('Home');
       if (choice === 'disconnect') await disconnect(project.connectionId);
       if (choice === 'connect') await connect(project.connectionId);
       if (choice === 'settings') navigation.navigate('Settings');
@@ -144,7 +144,7 @@ export function WorkspaceScreen({ navigation, route }: ScreenProps<'Workspace'>)
   if (!project) {
     return (
       <View style={s.screen}>
-        <Banner kind="error" text="This project no longer exists." action={<Button title="Home" compact onPress={() => navigation.navigate('Home')} />} />
+        <Banner kind="error" text="This project no longer exists." action={<Button title="Home" compact onPress={() => navigation.popTo('Home')} />} />
       </View>
     );
   }
@@ -178,7 +178,7 @@ export function WorkspaceScreen({ navigation, route }: ScreenProps<'Workspace'>)
   return (
     <View ref={root} style={[s.screen, { paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right, paddingBottom: keyboardOpen ? keyboard : rail ? insets.bottom : 0 }]}>
       <View style={s.topBar}>
-        <IconButton icon="arrow-left" label="Projects" onPress={() => navigation.navigate('Home')} />
+        <IconButton icon="arrow-left" label="Projects" onPress={() => navigation.popTo('Home')} />
         <Pressable style={s.titleBox} onPress={menu} accessibilityRole="button" accessibilityLabel="Project menu">
           <Text style={s.title} numberOfLines={1}>
             {project.name}

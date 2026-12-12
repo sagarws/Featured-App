@@ -2,8 +2,7 @@ import { useNavigation } from '@react-navigation/native';
 import React, { useMemo, useState } from 'react';
 import { Pressable, RefreshControl, SectionList, StyleSheet, Text, TextInput, View } from 'react-native';
 import { isChanged, isStaged, type GitFile } from '../../../services/remote/git';
-import { basename, dirname, join, shellQuote } from '../../../services/remote/paths';
-import { ssh } from '../../../services/ssh';
+import { basename, dirname, join } from '../../../services/remote/paths';
 import { Banner, Button, EmptyState, IconButton } from '../../../shared/components/controls';
 import { dialog } from '../../../shared/components/dialogs';
 import { Icon } from '../../../shared/components/Icon';
@@ -82,9 +81,20 @@ export function GitPanel({ pid, visible }: { pid: string; visible: boolean }) {
         { label: 'Fetch', value: 'fetch', icon: 'repo-sync' },
         { label: 'Commit history', value: 'log', icon: 'history' },
         { label: 'Branches…', value: 'branch', icon: 'git-branch' },
+        { label: 'Merge branch into current…', value: 'merge', icon: 'git-merge' },
+        { label: 'Stash changes', value: 'stash', icon: 'git-stash' },
+        { label: 'Stashes…', value: 'stashes', icon: 'git-stash-apply' },
+        { label: 'Remote…', value: 'remote', icon: 'remote' },
         { label: 'Amend last commit', value: 'amend', icon: 'edit' },
       ],
     });
+    if (choice === 'merge') await mergeMenu();
+    if (choice === 'stash') {
+      const msg = await dialog.prompt({ title: 'Stash changes', message: 'Saves all changes, including new files, and cleans the working tree.', placeholder: 'Message (optional)', confirmText: 'Stash' });
+      if (msg !== null) await run('Stashing', g => g.stashSave(msg.trim()), 'Changes stashed');
+    }
+    if (choice === 'stashes') await stashMenu();
+    if (choice === 'remote') await remoteMenu();
     if (choice === 'pull') await run('Pulling', g => g.pull(), 'Pulled');
     if (choice === 'push') await push();
     if (choice === 'fetch') await run('Fetching', g => g.fetch(), 'Fetched');
@@ -94,6 +104,54 @@ export function GitPanel({ pid, visible }: { pid: string; visible: boolean }) {
       const msg = message.trim() || (await dialog.prompt({ title: 'Amend commit message', multiline: true }));
       if (msg) await run('Amending', g => g.commit(msg, true), 'Amended');
     }
+  };
+
+  const mergeMenu = async () => {
+    if (!git) return;
+    const branches = (await git.branches().catch(() => [])).filter(b => !b.current);
+    if (!branches.length) return toast.show('No other branches to merge');
+    const name = await dialog.sheet({
+      title: `Merge into ${status?.branch ?? 'HEAD'}`,
+      actions: branches.map(b => ({ label: b.name, value: b.name, icon: (b.remote ? 'cloud' : 'git-branch') as 'cloud' | 'git-branch', hint: b.remote ? 'remote' : undefined })),
+    });
+    if (name) await run('Merging', g => g.merge(name), `Merged ${name}`);
+  };
+
+  const stashMenu = async () => {
+    if (!git) return;
+    const list = await git.stashList().catch(() => []);
+    if (!list.length) return toast.show('No stashes');
+    const idx = await dialog.sheet({
+      title: 'Stashes',
+      actions: list.map((e, i) => ({ label: e.message || `stash@{${i}}`, hint: e.date, value: i, icon: 'git-stash' as const })),
+    });
+    if (idx === null) return;
+    const act = await dialog.sheet({
+      title: list[idx].message || `stash@{${idx}}`,
+      actions: [
+        { label: 'Pop (apply and delete)', value: 'pop', icon: 'git-stash-pop' },
+        { label: 'Apply (keep stash)', value: 'apply', icon: 'git-stash-apply' },
+        { label: 'Delete', value: 'drop', icon: 'trash', destructive: true },
+      ],
+    });
+    if (act === 'pop') await run('Applying stash', g => g.stashApply(idx, true), 'Stash applied');
+    if (act === 'apply') await run('Applying stash', g => g.stashApply(idx, false), 'Stash applied');
+    if (act === 'drop' && (await dialog.confirm({ title: 'Delete stash?', message: 'The stashed changes are lost.', confirmText: 'Delete', destructive: true })))
+      await run('Deleting stash', g => g.stashDrop(idx), 'Stash deleted');
+  };
+
+  const remoteMenu = async () => {
+    if (!git) return;
+    const remotes = await git.remotes().catch(() => []);
+    const origin = remotes.find(r => r.name === 'origin');
+    const url = await dialog.prompt({
+      title: origin ? 'Change remote origin' : 'Add remote origin',
+      message: remotes.map(r => `${r.name}: ${r.url}`).join('\n') || 'This repository has no remote yet.',
+      defaultValue: origin?.url ?? '',
+      placeholder: 'https://github.com/owner/repo.git',
+      confirmText: 'Save',
+    });
+    if (url?.trim()) await run('Saving remote', g => g.setRemote(url.trim(), 'origin'), 'Remote saved');
   };
 
   const history = async () => {
@@ -149,7 +207,7 @@ export function GitPanel({ pid, visible }: { pid: string; visible: boolean }) {
           <Button
             title="Initialize repository"
             icon="add"
-            onPress={() => run('Initializing', () => ssh.exec(project.connectionId, `cd ${shellQuote(project.root)} && git init`), 'Repository initialized')}
+            onPress={() => run('Initializing', g => g.init(), 'Repository initialized')}
           />
         }
       />
@@ -187,6 +245,9 @@ export function GitPanel({ pid, visible }: { pid: string; visible: boolean }) {
           placeholderTextColor={c.textFaint}
           style={s.commitInput}
           multiline
+          // Commit messages name files, symbols and products: keyboard autocorrect mangles them.
+          autoCorrect={false}
+          spellCheck={false}
         />
         <Button title={staged.length ? `Commit (${staged.length})` : 'Commit'} icon="check" busy={busy === 'Committing'} disabled={!status || (!staged.length && !changes.length)} onPress={commit} />
       </View>

@@ -574,7 +574,7 @@ class SshError(
 ) : Exception(message)
 
 /** Streams UTF-8 bytes to text without splitting multi-byte characters. */
-private class Utf8Stream {
+internal class Utf8Stream {
   private val decoder = Charsets.UTF_8.newDecoder()
     .onMalformedInput(java.nio.charset.CodingErrorAction.REPLACE)
     .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPLACE)
@@ -593,9 +593,15 @@ private class Utf8Stream {
 
 class SshPackage : BaseReactPackage() {
   override fun getModule(name: String, reactContext: ReactApplicationContext): NativeModule? =
-    if (name == SshModule.NAME) SshModule(reactContext) else null
+    when (name) {
+      SshModule.NAME -> SshModule(reactContext)
+      com.mobilecode.local.LocalDevModule.NAME -> com.mobilecode.local.LocalDevModule(reactContext)
+      else -> null
+    }
 
   override fun getReactModuleInfoProvider(): ReactModuleInfoProvider = ReactModuleInfoProvider {
-    mapOf(SshModule.NAME to ReactModuleInfo(SshModule.NAME, SshModule.NAME, false, false, false, true))
+    listOf(SshModule.NAME, com.mobilecode.local.LocalDevModule.NAME).associateWith {
+      ReactModuleInfo(it, it, false, false, false, true)
+    }
   }
 }

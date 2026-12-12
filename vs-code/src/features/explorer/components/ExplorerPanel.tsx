@@ -1,6 +1,6 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
-import { searchFiles } from '../../../services/remote/search';
+import { hostFor } from '../../../services/host';
 import { basename, dirname, join, relative } from '../../../services/remote/paths';
 import { describeError, type RemoteEntry } from '../../../services/ssh';
 import { Banner, Button, IconButton } from '../../../shared/components/controls';
@@ -129,7 +129,7 @@ export function ExplorerPanel({ pid }: { pid: string }) {
     const id = setTimeout(async () => {
       setFilterBusy(true);
       try {
-        const res = await searchFiles(project.connectionId, root, filter, excludes, 300);
+        const res = await hostFor(project.connectionId).findFiles(root, filter, excludes, 300);
         if (!cancelled) setFilterResults(res);
       } catch (e) {
         if (!cancelled) toast(describeError(e), 'error');

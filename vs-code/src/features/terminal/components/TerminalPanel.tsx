@@ -5,6 +5,8 @@ import { dialog } from '../../../shared/components/dialogs';
 import { Icon } from '../../../shared/components/Icon';
 import { StatusDot } from '../../../shared/components/StatusDot';
 import { font, spacing, useStyles, useTheme, type Theme } from '../../../theme';
+import { isLocal, placeOf } from '../../../services/host';
+import { useProjects } from '../../projects/store';
 import { useWorkspace } from '../../workspace/store';
 import { clearSession, closeSession, rename, restart, startTerminal } from '../service';
 import { useTerminals, type TermSession } from '../store';
@@ -18,6 +20,7 @@ export function TerminalPanel({ pid, visible }: { pid: string; visible: boolean 
   const activeId = useTerminals(st => st.activeByProject[pid] ?? null);
   const focus = useWorkspace(st => st.focusSession);
   const active = sessions.find(x => x.id === activeId) ?? sessions[sessions.length - 1];
+  const onPhone = useProjects(st => isLocal(st.projects.find(p => p.id === pid)?.connectionId ?? ''));
 
   useEffect(() => {
     if (focus && sessions.some(x => x.id === focus)) {
@@ -59,7 +62,7 @@ export function TerminalPanel({ pid, visible }: { pid: string; visible: boolean 
     if (choice === 'close') {
       const ok =
         t.status !== 'running' ||
-        (await dialog.confirm({ title: `Close ${t.title}?`, message: 'The process on the server is ended.', confirmText: 'Close', destructive: true }));
+        (await dialog.confirm({ title: `Close ${t.title}?`, message: `The process ${placeOf(t.connectionId)} is ended.`, confirmText: 'Close', destructive: true }));
       if (ok) await closeSession(t.id);
     }
   };
@@ -69,7 +72,11 @@ export function TerminalPanel({ pid, visible }: { pid: string; visible: boolean 
       <EmptyState
         icon="terminal"
         title="No terminal sessions"
-        body="Commands run on the connected machine, in the project folder."
+        body={
+          onPhone
+            ? 'Commands run on this phone (Linux environment, or Android’s shell until it is set up), in the project folder.'
+            : 'Commands run on the connected machine, in the project folder.'
+        }
         action={
           <View style={s.emptyActions}>
             <Button title="New terminal" icon="terminal" onPress={() => startTerminal(pid, { kind: 'shell' })} />

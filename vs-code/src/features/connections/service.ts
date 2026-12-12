@@ -2,6 +2,7 @@ import { AppState } from 'react-native';
 import { describeError, ssh, sshEvents, SshError, toSshError } from '../../services/ssh';
 import { dialog } from '../../shared/components/dialogs';
 import { getConnection, secretIds, setRuntime, useConnections, useConnRuntime } from './store';
+import { isLocal } from '../../services/host';
 
 type Listener = (connId: string) => void;
 const connectedListeners = new Set<Listener>();
@@ -28,6 +29,7 @@ export function onConnectionLost(l: Listener): () => void {
  * key is always refused.
  */
 export function connect(id: string, opts: { interactive?: boolean } = {}): Promise<void> {
+  if (isLocal(id)) return Promise.resolve();
   const running = inflight.get(id);
   if (running) return running;
   const p = doConnect(id, opts.interactive ?? true).finally(() => inflight.delete(id));
@@ -87,12 +89,14 @@ async function doConnect(id: string, interactive: boolean, attempt = 0): Promise
 
 /** Connected now, or connects (asking about unknown host keys). */
 export async function ensureConnected(id: string): Promise<void> {
+  if (isLocal(id)) return;
   const rt = useConnRuntime.getState().byId[id];
   if (rt?.status === 'connected' && (await ssh.isConnected(id).catch(() => false))) return;
   await connect(id);
 }
 
 export async function disconnect(id: string): Promise<void> {
+  if (isLocal(id)) return;
   manual.add(id);
   clearRetry(id);
   await ssh.disconnect(id).catch(() => undefined);

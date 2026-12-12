@@ -1,6 +1,7 @@
 import Clipboard from '@react-native-clipboard/clipboard';
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, Keyboard } from 'react-native';
+import { changedPlace } from '../../../services/host';
 import { basename, relative } from '../../../services/remote/paths';
 import { Banner, Button, EmptyState, IconButton } from '../../../shared/components/controls';
 import { dialog, toast } from '../../../shared/components/dialogs';
@@ -159,7 +160,7 @@ export function EditorPanel({ pid, visible }: { pid: string; visible: boolean })
       {m?.externalChange ? (
         <Banner
           kind="warning"
-          text="This file changed on the server while you have unsaved edits."
+          text={`This file changed ${changedPlace(project?.connectionId)} while you have unsaved edits.`}
           action={
             <View style={s.row}>
               <Button title="Reload" compact variant="secondary" onPress={() => active && reload(pid, active)} />

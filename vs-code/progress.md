@@ -7,7 +7,7 @@ Test rig used for every ✅ below: Samsung SM-E566B (Android 13), debug build ov
 release build (arm64), connected through `adb reverse` to a real OpenSSH server (macOS
 `/usr/sbin/sshd`, public-key auth only) serving a real git repository. Nothing is mocked.
 
-## Overall: 88 %
+## Overall: 88 % for the remote workspace (below); the local workspace is tracked in its own section
 
 | Phase | % | Status |
 |---|---|---|
@@ -19,6 +19,38 @@ release build (arm64), connected through `adb reverse` to a real OpenSSH server 
 | 6 Git | 95 | ✅ status, diff, stage, commit verified; 🟡 push/pull/branches not exercised (no remote) |
 | 7 Advanced | 85 | ✅ search/replace, settings, theme, landscape; 🟡 tablet split view not tried on a tablet |
 | 8 QA & release | 70 | ✅ typecheck, lint, unit tests, release build runs; 🟡 no iOS; no long soak test |
+
+## Local workspace + embedded Linux runtime (2026-12-12)
+
+Architecture: see [ANDROID_RUNTIME_LIMITATIONS.md](./ANDROID_RUNTIME_LIMITATIONS.md) (feasibility,
+comparison, licensing, size, Claude CLI assessment). No Termux app: an Alpine Linux userspace runs
+inside MobileCode through proot shipped in the APK. Devices: OnePlus CPH2619 (Android 15) and
+Samsung SM-E566B (SDK 37), debug build.
+
+| Feature | Status | Evidence |
+|---|---|---|
+| W^X analysis (exec from app storage denied, from jniLibs allowed) | ✅ | probe in the app's own SELinux domain, both phones |
+| Runtime initialise (bundled, checksum-verified Alpine 3.25 rootfs) | ✅ | 0.3–0.64 s, both phones |
+| `pwd`, `ls`, create file in runtime | ✅ | both phones |
+| Package manager (apk): install from signed repos | ✅ | git, nodejs, npm, python3, py3-pip, bash, ripgrep installed on both |
+| Package manager UI: installed list, search, install/remove/update, live log, cancel | 🟡 | Tools → Install ran from the UI with live log and exit code on OnePlus; installed list parser rewritten for apk-tools 3 (unit-tested, not yet re-checked on device); remove/search/cancel not pressed yet |
+| Tool verification (shown only when the executable ran) | ✅ | Tools list on OnePlus; fixed a false "installed" for Java found on device |
+| git / node / npm / python / pip / bash versions | ✅ | 2.56.1 / v26.15.0 / 12.2.3 / 3.14.11 / 26.2.1 / 5.3.9 |
+| Project in runtime: git init+commit, `npm install express`, run server, HTTP from Node+Python | ✅ | OnePlus |
+| Files created in runtime appear in file explorer; Git panel (JGit) reads the repo | ✅ | OnePlus UI |
+| Integrated terminal on the runtime (PTY, project cwd, Ctrl-C) | ✅ | OnePlus UI |
+| Background: dev server keeps serving while the browser is in front (foreground service) | ✅ | Chrome opened `127.0.0.1:3000` from the server started in the app |
+| Claude CLI (official musl arm64 build inside the runtime) | ✅ runs · 🟡 sign-in | OnePlus: `claude --version` → `2.1.346 (Claude Code)`; "Start Claude CLI" in a local project opens the real TUI in the app (theme picker, then login-method screen). Signing in and an edit session not yet done (needs the owner's account) |
+| Clone GitHub repo on the phone (JGit, progress) | ✅ | OnePlus: Clone screen → `sagarws/Featured-App` (12 MB) cloned in ~30 s over LTE and opened; remote URL stored without credentials. Cancel not pressed yet |
+| GitHub token sign-in (Keystore-encrypted), commit + push to GitHub | ✅ | OnePlus: Settings → GitHub signed in as @sagarws (token masked, checked with api.github.com); no plaintext token in app storage (grep); explorer New file `test.md`, editor save, Git panel stage → commit → push; GitHub shows commit `bf8a5d5` "Add test.md from the MobileCode Android app" by sagarws (noreply email) with the file content |
+| New / Open local project, delete-from-phone with typed confirmation | 🟡 | Open verified on OnePlus; New/Delete not yet |
+| Offline (edit, commit, terminal without network) | ⬜ | not tested |
+| Remote SSH regression after the Host/Git refactor | ⬜ | not re-tested on a device (unit tests + typecheck pass) |
+| Open-source license notices in the app (GPL/LGPL components) | ⬜ | listed in ANDROID_RUNTIME_LIMITATIONS.md §4, no in-app screen yet |
+
+Bugs found on device and fixed: commit-message box let the keyboard autocorrect "MobileCode" to "Mobile code" (autocorrect now off); Claude install failed with exit 126 because npm 12 blocks install scripts (now `--allow-scripts=@anthropic-ai/claude-code`); installed-package list misparsed apk-tools 3 output; PTY promise rejected with `kotlin.Unit` (terminal showed an error
+while running); `.gz` asset renamed by aapt (asset now `.tgz.bin`); workspaces bind missing on first
+run; Java tool shown as installed from its "command not found" output.
 
 ## Completed (and how each was tested)
 

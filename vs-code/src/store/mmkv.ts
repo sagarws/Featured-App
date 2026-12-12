@@ -18,6 +18,7 @@ export const StorageKeys = {
   terminals: 'terminals.v1',
   explorer: 'explorer.v1',
   search: 'search.v1',
+  github: 'github.v1',
 } as const;
 
 export const zustandStorage: StateStorage = {

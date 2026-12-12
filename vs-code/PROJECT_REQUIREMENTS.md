@@ -22,6 +22,20 @@ Not built: a Node.js/WebSocket backend. Native SSH replaces it (no server attack
 The only server requirements are OpenSSH, `git`, a POSIX shell, and optionally `tmux`
 and the `claude` CLI.
 
+## Decisions: local workspace (2026-12-12, second brief)
+
+| Topic | Decision | Why |
+|---|---|---|
+| Modes | **Local** (this phone) and **Remote** (SSH). Projects carry `connectionId: 'local'` or a server id; a `Host` interface (LocalHost / RemoteHost) and a `GitService` interface (JGit / git CLI) sit under one shared explorer, editor and terminal | No duplicated editor; Remote is unchanged |
+| Local storage | App-private `files/workspaces/` | No storage permission needed; scoped-storage safe |
+| Local Git panel | Eclipse JGit 5.13 in Kotlin (https; GitHub token from the Keystore) | Works without the runtime and offline; real repository operations |
+| Local execution | **Embedded runtime: Alpine Linux userspace run by proot, inside the app** (no Termux app) | Only design that runs real git/node/npm/python under targetSdk 36's W^X rule (measured); see ANDROID_RUNTIME_LIMITATIONS.md |
+| Packages | Alpine `apk` from the official signed repositories | Real package manager with signature checks; nothing faked |
+| Runtime binaries | proot + loader + talloc + libandroid-shmem as jniLibs; rootfs as an asset; all SHA-256-pinned from signature-verified sources (`scripts/fetch-runtime.mjs`) | Integrity and offline set-up |
+| Claude CLI on the phone | Official `@anthropic-ai/claude-code` (musl arm64 build) installed in the runtime by the user; launched in the project folder in a PTY | Real CLI; never redirected to a server |
+| Background | Foreground service (specialUse) while a local terminal/task runs | Keeps dev servers reachable from the browser |
+| Termux app integration | Dropped | Product decision: no separate app |
+
 ## Functional requirements
 
 ### R1 Shell & navigation
@@ -104,12 +118,24 @@ start) with jump-to-file, status.
 - Errors: typed error codes from native (AUTH_FAILED, HOSTKEY_UNKNOWN, HOSTKEY_MISMATCH,
   UNREACHABLE, TIMEOUT, PERMISSION_DENIED, NOT_FOUND, DISCONNECTED, …) mapped to messages with a
   recovery action.
-- Android: minSdk 24, targetSdk 36, NDK r28, 16 KB page size.
+- Android: minSdk 26 (JGit needs java.nio.file), targetSdk 36, NDK r28, 16 KB page size.
 
 ## Acceptance (plane.md §19)
 1 connect from phone · 2 browse real dirs · 3 open/edit · 4 save remote · 5 terminal · 6 real commands ·
 7 claude CLI · 8 Claude modifies files · 9 changes visible in editor · 10 git · 11 mobile-comfortable ·
 12 no unsaved-change loss on network drop · 13 stable in long sessions.
+
+### R13 Local workspace (second brief)
+- R13.1 Clone GitHub repositories (public; private with a token) over https with progress and cancel.
+- R13.2 New / open / delete local projects; files stay on the phone and work offline.
+- R13.3 Git panel works on local repositories (status, diff, stage, commit, pull, push, fetch,
+  branches, merge, log, stash).
+- R13.4 Linux environment inside the app: initialise, terminal (PTY, resize, Ctrl-C, several sessions),
+  verified tools, apk package manager with logs and failures shown.
+- R13.5 Claude CLI runs locally in the runtime, in the project folder; never silently on a server.
+- R13.6 GitHub token stored encrypted (Android Keystore), only sent to github.com, never logged,
+  sign-out and a link to revoke.
+- R13.7 Home separates Local and Remote; the workspace shows which one is in use.
 
 ## Known technical limitations
 - Without `tmux` on the server, a terminal/Claude session ends when the SSH connection drops.

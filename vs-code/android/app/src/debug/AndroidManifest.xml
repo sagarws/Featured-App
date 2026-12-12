@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Debug builds only: on-device runtime checks without UI, run in the app's own process:
+         adb shell am instrument -w -e step all com.mobilecode/.RuntimeProbe -->
+    <instrumentation
+        android:name="com.mobilecode.RuntimeProbe"
+        android:targetPackage="com.mobilecode"
+        android:label="MobileCode runtime probe" />
+</manifest>

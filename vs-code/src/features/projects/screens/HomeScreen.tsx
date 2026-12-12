@@ -1,15 +1,20 @@
-import React, { useLayoutEffect, useMemo } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { ScreenProps } from '../../../navigation/types';
+import { isLocal, LOCAL_CONNECTION_ID } from '../../../services/host';
+import { local } from '../../../services/local';
+import { cachedRuntimeStatus, checkRuntimeStatus, onRuntimeStatus, type RuntimeStatus } from '../../../services/runtime';
+import { join, validateName } from '../../../services/remote/paths';
 import { describeError } from '../../../services/ssh';
-import { Button, EmptyState, IconButton, SectionHeader } from '../../../shared/components/controls';
+import { Button, IconButton, SectionHeader } from '../../../shared/components/controls';
 import { dialog, toast } from '../../../shared/components/dialogs';
 import { Icon } from '../../../shared/components/Icon';
 import { StatusDot } from '../../../shared/components/StatusDot';
 import { font, radius, spacing, touch, useStyles, useTheme, type Theme } from '../../../theme';
 import { connect, deleteConnection, disconnect, ensureConnected, testConnection } from '../../connections/service';
 import { useConnections, useConnRuntime, type Connection } from '../../connections/store';
+import { gitFor } from '../../git/gitFor';
 import { useProjects, type Project } from '../store';
 
 export function HomeScreen({ navigation }: ScreenProps<'Home'>) {
@@ -19,6 +24,11 @@ export function HomeScreen({ navigation }: ScreenProps<'Home'>) {
   const connections = useConnections(st => st.connections);
   const projects = useProjects(st => st.projects);
   const runtime = useConnRuntime(st => st.byId);
+  const [linux, setLinux] = useState<RuntimeStatus | null>(cachedRuntimeStatus());
+  useEffect(() => {
+    checkRuntimeStatus().catch(() => undefined);
+    return onRuntimeStatus(setLinux);
+  }, []);
   const sorted = useMemo(() => [...projects].sort((a, b) => b.lastOpenedAt - a.lastOpenedAt), [projects]);
 
   useLayoutEffect(() => {
@@ -35,13 +45,35 @@ export function HomeScreen({ navigation }: ScreenProps<'Home'>) {
   const projectActions = async (p: Project) => {
     const conn = connections.find(x => x.id === p.connectionId);
     const choice = await dialog.sheet({
-      title: `${p.name} — ${conn?.name ?? 'missing connection'}:${p.root}`,
+      title: `${p.name} — ${isLocal(p.connectionId) ? 'this phone' : conn?.name ?? 'missing connection'}:${p.root}`,
       actions: [
         { label: 'Open', value: 'open', icon: 'folder-opened' },
         { label: 'Rename', value: 'rename', icon: 'edit' },
-        { label: 'Remove from recent', value: 'remove', icon: 'close', destructive: true, hint: 'Files on the server are not touched' },
+        { label: 'Remove from recent', value: 'remove', icon: 'close', hint: isLocal(p.connectionId) ? 'The files stay on this phone' : 'Files on the server are not touched' },
+        ...(isLocal(p.connectionId)
+          ? [{ label: 'Delete from this phone…', value: 'delete', icon: 'trash' as const, destructive: true, hint: 'Deletes the folder and its files' }]
+          : []),
       ],
     });
+    if (choice === 'delete') {
+      const typed = await dialog.prompt({
+        title: `Delete ${p.name}?`,
+        message: `This permanently deletes ${p.root} from this phone, including commits that were never pushed. Type the project name to confirm.`,
+        placeholder: p.name,
+        confirmText: 'Delete',
+        validate: v => (v.trim() === p.name ? null : 'Type the project name exactly'),
+      });
+      if (typed?.trim() === p.name) {
+        try {
+          await local.remove(p.root);
+          useProjects.getState().remove(p.id);
+          toast(`${p.name} deleted`, 'success');
+        } catch (e) {
+          toast(describeError(e), 'error');
+        }
+      }
+      return;
+    }
     if (choice === 'open') openProject(p);
     if (choice === 'rename') {
       const name = await dialog.prompt({ title: 'Project name', initial: p.name });
@@ -98,73 +130,130 @@ export function HomeScreen({ navigation }: ScreenProps<'Home'>) {
     }
   };
 
+  const localProjects = sorted.filter(p => isLocal(p.connectionId));
+  const servers = connections;
+  const remoteProjects = sorted.filter(p => !isLocal(p.connectionId));
+
+  const newLocalProject = async () => {
+    const name = await dialog.prompt({ title: 'New local project', message: 'An empty folder on this phone (with a git repository).', placeholder: 'my-app', validate: validateName, confirmText: 'Create' });
+    if (!name) return;
+    try {
+      const { workspaces } = await local.paths();
+      const root = join(workspaces, name.trim());
+      await local.mkdir(root);
+      await gitFor({ connectionId: LOCAL_CONNECTION_ID, root }).init().catch(() => undefined);
+      const project = useProjects.getState().add(LOCAL_CONNECTION_ID, root);
+      openProject(project);
+    } catch (e) {
+      toast(describeError(e), 'error');
+    }
+  };
+
+  const projectRow = (p: Project, where: string) => (
+    <Pressable
+      key={p.id}
+      style={({ pressed }) => [s.card, pressed && s.pressed]}
+      onPress={() => openProject(p)}
+      onLongPress={() => projectActions(p)}
+      accessibilityRole="button"
+      accessibilityLabel={`Open project ${p.name}`}>
+      <Icon name="root-folder" size={22} color={c.accent} />
+      <View style={s.cardBody}>
+        <Text style={s.cardTitle} numberOfLines={1}>
+          {p.name}
+        </Text>
+        <Text style={s.cardSub} numberOfLines={1}>
+          {where}
+        </Text>
+      </View>
+      {isLocal(p.connectionId) ? null : <StatusDot status={runtime[p.connectionId]?.status ?? 'idle'} />}
+      <IconButton icon="kebab-vertical" label="Project actions" onPress={() => projectActions(p)} />
+    </Pressable>
+  );
+
+  const connectionRow = (conn: Connection) => {
+    const rt = runtime[conn.id];
+    return (
+      <Pressable
+        key={conn.id}
+        style={({ pressed }) => [s.card, pressed && s.pressed]}
+        onPress={() => openFolder(conn)}
+        onLongPress={() => connectionActions(conn)}
+        accessibilityRole="button"
+        accessibilityLabel={`Open a folder on ${conn.name}`}>
+        <Icon name="server" size={22} color={c.textMuted} />
+        <View style={s.cardBody}>
+          <Text style={s.cardTitle} numberOfLines={1}>
+            {conn.name}
+          </Text>
+          <Text style={s.cardSub} numberOfLines={2}>
+            {rt?.status === 'error' && rt.error
+              ? rt.error
+              : `${conn.username}@${conn.host}:${conn.port}`}
+          </Text>
+        </View>
+        <StatusDot status={rt?.status ?? 'idle'} />
+        <IconButton icon="kebab-vertical" label="Connection actions" onPress={() => connectionActions(conn)} />
+      </Pressable>
+    );
+  };
+
   return (
     <View style={s.screen}>
       <ScrollView contentContainerStyle={[s.content, { paddingBottom: insets.bottom + 96 }]}>
-        {connections.length === 0 ? (
-          <EmptyState
-            icon="remote-explorer"
-            title="Connect to a development machine"
-            body="Add your VPS or Linux server over SSH. Browse and edit its files, run commands, use git and Claude CLI — all on the server."
-            action={<Button title="Add connection" icon="add" onPress={() => navigation.navigate('ConnectionEdit')} />}
-          />
-        ) : null}
+        <View style={s.mode}>
+          <View style={s.modeHead}>
+            <Icon name="device-mobile" size={22} color={c.accent} />
+            <View style={s.flex}>
+              <Text style={s.modeTitle}>Local workspace</Text>
+              <Text style={s.modeSub}>Develop directly on this Android device. Works offline.</Text>
+            </View>
+          </View>
+          <View style={s.modeActions}>
+            <Button title="Clone" icon="repo-clone" compact onPress={() => navigation.navigate('Clone', { connectionId: LOCAL_CONNECTION_ID })} />
+            <Button title="New" icon="new-folder" compact variant="secondary" onPress={newLocalProject} />
+            <Button title="Open" icon="folder-opened" compact variant="secondary" onPress={() => navigation.navigate('FolderPicker', { connectionId: LOCAL_CONNECTION_ID })} />
+          </View>
+        </View>
+        {localProjects.length ? <SectionHeader title="On this phone" /> : null}
+        {localProjects.map(p => projectRow(p, `This phone · ${p.root.split('/workspaces/')[1] ?? p.root}`))}
 
-        {sorted.length ? <SectionHeader title="Recent projects" /> : null}
-        {sorted.map(p => {
+        <Pressable style={({ pressed }) => [s.card, s.modeGapSm, pressed && s.pressed]} onPress={() => navigation.navigate('Runtime')} accessibilityRole="button">
+          <Icon name="terminal-linux" size={22} color={linux?.installed ? c.accent : c.textMuted} />
+          <View style={s.cardBody}>
+            <Text style={s.cardTitle}>Linux environment</Text>
+            <Text style={s.cardSub} numberOfLines={2}>
+              {linux?.installed
+                ? 'Set up · terminal, Git, Node.js, npm, Python and Claude CLI packages'
+                : linux && !linux.supported
+                  ? 'Not available on this phone (needs 64-bit ARM)'
+                  : 'Set up Node.js, npm, Python, Git and Claude CLI inside this app'}
+            </Text>
+          </View>
+          <Icon name="chevron-right" size={18} color={c.textFaint} />
+        </Pressable>
+
+        <View style={[s.mode, s.modeGap]}>
+          <View style={s.modeHead}>
+            <Icon name="remote-explorer" size={22} color={c.accent} />
+            <View style={s.flex}>
+              <Text style={s.modeTitle}>Remote workspace</Text>
+              <Text style={s.modeSub}>Develop on a VPS, Mac or Linux server over SSH.</Text>
+            </View>
+          </View>
+          <View style={s.modeActions}>
+            <Button title="Add server" icon="add" compact variant={servers.length ? 'secondary' : 'primary'} onPress={() => navigation.navigate('ConnectionEdit')} />
+            {servers.length ? (
+              <Button title="Clone on server" icon="repo-clone" compact variant="secondary" onPress={() => navigation.navigate('Clone', { connectionId: servers[0].id })} />
+            ) : null}
+          </View>
+        </View>
+        {servers.length ? <SectionHeader title="Servers" /> : null}
+        {servers.map(connectionRow)}
+        {remoteProjects.length ? <SectionHeader title="Recent remote projects" /> : null}
+        {remoteProjects.map(p => {
           const conn = connections.find(x => x.id === p.connectionId);
-          return (
-            <Pressable
-              key={p.id}
-              style={({ pressed }) => [s.card, pressed && s.pressed]}
-              onPress={() => openProject(p)}
-              onLongPress={() => projectActions(p)}
-              accessibilityRole="button"
-              accessibilityLabel={`Open project ${p.name}`}>
-              <Icon name="root-folder" size={22} color={c.accent} />
-              <View style={s.cardBody}>
-                <Text style={s.cardTitle} numberOfLines={1}>
-                  {p.name}
-                </Text>
-                <Text style={s.cardSub} numberOfLines={1}>
-                  {conn?.name ?? 'Missing connection'} · {p.root}
-                </Text>
-              </View>
-              <StatusDot status={runtime[p.connectionId]?.status ?? 'idle'} />
-              <IconButton icon="kebab-vertical" label="Project actions" onPress={() => projectActions(p)} />
-            </Pressable>
-          );
-        })}
-
-        {connections.length ? (
-          <SectionHeader
-            title="Connections"
-            right={<IconButton icon="add" label="Add connection" onPress={() => navigation.navigate('ConnectionEdit')} />}
-          />
-        ) : null}
-        {connections.map(conn => {
-          const rt = runtime[conn.id];
-          return (
-            <Pressable
-              key={conn.id}
-              style={({ pressed }) => [s.card, pressed && s.pressed]}
-              onPress={() => openFolder(conn)}
-              onLongPress={() => connectionActions(conn)}
-              accessibilityRole="button"
-              accessibilityLabel={`Open a folder on ${conn.name}`}>
-              <Icon name="server" size={22} color={c.textMuted} />
-              <View style={s.cardBody}>
-                <Text style={s.cardTitle} numberOfLines={1}>
-                  {conn.name}
-                </Text>
-                <Text style={s.cardSub} numberOfLines={2}>
-                  {rt?.status === 'error' && rt.error ? rt.error : `${conn.username}@${conn.host}:${conn.port}`}
-                </Text>
-              </View>
-              <StatusDot status={rt?.status ?? 'idle'} />
-              <IconButton icon="kebab-vertical" label="Connection actions" onPress={() => connectionActions(conn)} />
-            </Pressable>
-          );
+          return projectRow(p, `${conn?.name ?? 'Missing connection'} · ${p.root}`);
         })}
       </ScrollView>
     </View>
@@ -189,4 +278,12 @@ const makeStyles = ({ c }: Theme) =>
     cardBody: { flex: 1, paddingVertical: spacing.sm },
     cardTitle: { color: c.text, fontSize: font.md, fontWeight: '600' },
     cardSub: { color: c.textMuted, fontSize: font.sm, marginTop: 2 },
+    flex: { flex: 1 },
+    mode: { backgroundColor: c.surface, borderRadius: radius.md, padding: spacing.md, gap: spacing.md, borderWidth: 1, borderColor: c.border },
+    modeGap: { marginTop: spacing.lg },
+    modeGapSm: { marginTop: spacing.sm },
+    modeHead: { flexDirection: 'row', gap: spacing.md, alignItems: 'center' },
+    modeTitle: { color: c.text, fontSize: font.lg, fontWeight: '700' },
+    modeSub: { color: c.textMuted, fontSize: font.sm, marginTop: 2 },
+    modeActions: { flexDirection: 'row', gap: spacing.sm, flexWrap: 'wrap' },
   });

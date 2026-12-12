@@ -35,6 +35,8 @@ type Dialog =
       placeholder?: string;
       confirmText: string;
       multiline: boolean;
+      /** Masked input (passwords, tokens); no autocomplete or suggestions. */
+      secure?: boolean;
       selectBase: boolean;
       validate?: (v: string) => string | null;
       resolve: (v: string | null) => void;
@@ -66,6 +68,7 @@ export const dialog = {
     placeholder?: string;
     confirmText?: string;
     multiline?: boolean;
+    secure?: boolean;
     /** Select the name without its extension (rename). */
     selectBase?: boolean;
     validate?: (v: string) => string | null;
@@ -181,6 +184,9 @@ function PromptView({ d }: { d: Extract<Dialog, { kind: 'prompt' }> }) {
               placeholder={d.placeholder}
               error={error}
               multiline={d.multiline}
+              secureTextEntry={!!d.secure}
+              autoComplete={d.secure ? 'off' : undefined}
+              importantForAutofill={d.secure ? 'no' : undefined}
               onSubmitEditing={d.multiline ? undefined : () => done(value)}
               returnKeyType="done"
             />

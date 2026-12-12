@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import type { ScreenProps } from '../../../navigation/types';
-import { Git } from '../../../services/remote/git';
 import { basename, join } from '../../../services/remote/paths';
 import { describeError } from '../../../services/ssh';
 import { Banner, IconButton } from '../../../shared/components/controls';
@@ -9,6 +8,7 @@ import { toast } from '../../../shared/components/dialogs';
 import { useStyles, useTheme, type Theme } from '../../../theme';
 import { openFile } from '../../editor/service';
 import { useProject } from '../../projects/store';
+import { gitFor } from '../gitFor';
 import { useWorkspace } from '../../workspace/store';
 import { DiffView } from '../components/DiffView';
 
@@ -17,7 +17,7 @@ export function DiffScreen({ navigation, route }: ScreenProps<'Diff'>) {
   const s = useStyles(makeStyles);
   const { c } = useTheme();
   const project = useProject(projectId);
-  const git = useMemo(() => (project ? new Git(project.connectionId, project.root) : null), [project]);
+  const git = useMemo(() => (project ? gitFor(project) : null), [project]);
   const [diff, setDiff] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isStaged, setStaged] = useState(staged);

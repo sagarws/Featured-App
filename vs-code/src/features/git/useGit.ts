@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Git, type GitStatus } from '../../services/remote/git';
+import type { GitService, GitStatus } from '../../services/remote/git';
 import { describeError } from '../../services/ssh';
 import { toast } from '../../shared/components/dialogs';
 import { useConnStatus } from '../connections/store';
 import { useProject } from '../projects/store';
+import { gitFor } from './gitFor';
 
 /** Git status for a project, refreshed when visible and after every operation. */
 export function useGit(pid: string, visible: boolean) {
   const project = useProject(pid);
   const conn = useConnStatus(project?.connectionId);
-  const git = useMemo(() => (project ? new Git(project.connectionId, project.root) : null), [project]);
+  const git = useMemo(() => (project ? gitFor(project) : null), [project]);
   const [status, setStatus] = useState<GitStatus | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -37,7 +38,7 @@ export function useGit(pid: string, visible: boolean) {
 
   /** Runs a git operation with a busy label, shows errors, then refreshes. */
   const run = useCallback(
-    async (label: string, op: (g: Git) => Promise<unknown>, success?: string): Promise<boolean> => {
+    async (label: string, op: (g: GitService) => Promise<unknown>, success?: string): Promise<boolean> => {
       if (!git) return false;
       setBusy(label);
       try {

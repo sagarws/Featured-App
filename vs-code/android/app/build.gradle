@@ -93,7 +93,18 @@ android {
             keyPassword 'android'
         }
     }
+    androidResources {
+        // The runtime image is already gzip-compressed.
+        noCompress += "bin"
+    }
     packaging {
+        jniLibs {
+            // The embedded runtime executes libproot.so / libproot-loader.so, so native
+            // libraries must exist as files (Android only lets apps execute those).
+            useLegacyPackaging = true
+            // Ship the vendored, checksum-pinned runtime binaries byte-for-byte.
+            keepDebugSymbols += ["**/libproot.so", "**/libproot-loader.so", "**/libtalloc.so", "**/libandroid-shmem.so"]
+        }
         resources {
             excludes += ["META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/INDEX.LIST"]
         }
@@ -120,6 +131,12 @@ dependencies {
     implementation("com.hierynomus:sshj:0.50.0")
     implementation("org.bouncycastle:bcprov-jdk18on:1.87")
     implementation("org.bouncycastle:bcpkix-jdk18on:1.87")
+
+    // On-device development (src/specs/NativeLocalDev.ts → com.mobilecode.local.LocalDevModule):
+    // JGit for local repositories (5.13.x: last line that runs on Android's Java 8 APIs), PTY via JNI.
+    implementation("org.eclipse.jgit:org.eclipse.jgit:5.13.3.202401111512-r")
+    implementation("org.slf4j:slf4j-nop:1.7.36")
+    implementation(project(":pty"))
 
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")

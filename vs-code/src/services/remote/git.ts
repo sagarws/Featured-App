@@ -29,6 +29,50 @@ export interface GitBranch {
   upstream: string;
 }
 
+export interface StashEntry {
+  index: number;
+  message: string;
+  date: string;
+}
+
+export interface GitRemote {
+  name: string;
+  url: string;
+}
+
+/**
+ * Git on a project's repository. Two implementations, one UI:
+ *  - CliGit: the `git` executable on an SSH server;
+ *  - LocalGit (services/local/git.ts): JGit inside the app, for local projects.
+ */
+export interface GitService {
+  readonly kind: 'cli' | 'jgit';
+  status(): Promise<GitStatus>;
+  diff(file: GitFile, staged: boolean): Promise<string>;
+  stage(paths: string[]): Promise<unknown>;
+  unstage(paths: string[]): Promise<unknown>;
+  discard(files: GitFile[]): Promise<unknown>;
+  commit(message: string, amend?: boolean): Promise<unknown>;
+  pull(): Promise<unknown>;
+  fetch(): Promise<unknown>;
+  push(setUpstream: boolean): Promise<unknown>;
+  branches(): Promise<GitBranch[]>;
+  checkout(branch: GitBranch): Promise<unknown>;
+  createBranch(name: string): Promise<unknown>;
+  merge(branch: string): Promise<unknown>;
+  log(limit?: number): Promise<GitCommit[]>;
+  show(hash: string): Promise<string>;
+  init(): Promise<unknown>;
+  stashSave(message?: string): Promise<unknown>;
+  stashList(): Promise<StashEntry[]>;
+  stashApply(index: number, drop: boolean): Promise<unknown>;
+  stashDrop(index: number): Promise<unknown>;
+  remotes(): Promise<GitRemote[]>;
+  setRemote(url: string, name?: string): Promise<unknown>;
+}
+
+export const BRANCH_NAME = /^(?!-)(?!.*\.\.)(?!.*\/$)[\w./-]+$/;
+
 export interface GitCommit {
   hash: string;
   short: string;
@@ -119,7 +163,8 @@ export function parseBranches(out: string): GitBranch[] {
 }
 
 /** git against a project's repository. Non-interactive: never waits for a password prompt. */
-export class Git {
+export class CliGit implements GitService {
+  readonly kind = 'cli' as const;
   constructor(readonly connId: string, readonly root: string) {}
 
   private async git(args: string, opts: { stdin?: string; ok?: number[]; timeoutMs?: number } = {}) {
@@ -213,8 +258,54 @@ export class Git {
   }
 
   createBranch(name: string) {
-    if (!/^[\w./-]+$/.test(name) || name.startsWith('-')) throw new SshError('FAILED', 'Invalid branch name');
+    if (!BRANCH_NAME.test(name)) throw new SshError('FAILED', 'Invalid branch name');
     return this.git(`checkout -b ${shellQuote(name)}`);
+  }
+
+  merge(branch: string) {
+    return this.git(`merge --no-edit -- ${shellQuote(branch)}`, { timeoutMs: 120000 });
+  }
+
+  init() {
+    return this.git('init');
+  }
+
+  stashSave(message = '') {
+    return this.git(`stash push --include-untracked${message ? ` -m ${shellQuote(message)}` : ''}`);
+  }
+
+  async stashList(): Promise<StashEntry[]> {
+    const out = await this.git('stash list --format=%gd%x1f%s%x1f%cr');
+    return out
+      .split('\n')
+      .filter(Boolean)
+      .map(line => {
+        const [ref, message, date] = line.split('\x1f');
+        return { index: Number(/\{(\d+)\}/.exec(ref)?.[1] ?? 0), message: message ?? '', date: date ?? '' };
+      });
+  }
+
+  stashApply(index: number, drop: boolean) {
+    return this.git(`stash ${drop ? 'pop' : 'apply'} ${shellQuote(`stash@{${Math.floor(index)}}`)}`);
+  }
+
+  stashDrop(index: number) {
+    return this.git(`stash drop ${shellQuote(`stash@{${Math.floor(index)}}`)}`);
+  }
+
+  async remotes(): Promise<GitRemote[]> {
+    const out = await this.git('remote -v');
+    const seen = new Map<string, string>();
+    for (const line of out.split('\n')) {
+      const m = /^(\S+)\s+(\S+)\s+\(fetch\)$/.exec(line.trim());
+      if (m) seen.set(m[1], m[2]);
+    }
+    return [...seen.entries()].map(([name, url]) => ({ name, url }));
+  }
+
+  async setRemote(url: string, name = 'origin') {
+    const exists = (await this.remotes()).some(r => r.name === name);
+    return this.git(`remote ${exists ? 'set-url' : 'add'} ${shellQuote(name)} ${shellQuote(url)}`);
   }
 
   async log(limit = 100): Promise<GitCommit[]> {

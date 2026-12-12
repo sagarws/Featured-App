@@ -1,5 +1,6 @@
 import Clipboard from '@react-native-clipboard/clipboard';
-import { isDirLike, RemoteFs } from '../../services/remote/fs';
+import { placeOf } from '../../services/host';
+import { isDirLike, WorkspaceFs } from '../../services/workspace/fs';
 import { basename, dirname, isInside, join, relative, resolveInside, validateName } from '../../services/remote/paths';
 import { describeError, type RemoteEntry } from '../../services/ssh';
 import { dialog, toast } from '../../shared/components/dialogs';
@@ -11,7 +12,7 @@ import { useExplorer } from './store';
 const fsOf = (pid: string) => {
   const p = getProject(pid);
   if (!p) throw new Error('Project not found');
-  return new RemoteFs(p.connectionId, p.root);
+  return new WorkspaceFs(p.connectionId, p.root);
 };
 
 export async function loadDir(pid: string, path: string): Promise<void> {
@@ -115,9 +116,10 @@ export async function renameEntry(pid: string, path: string): Promise<void> {
 }
 
 export async function deleteEntry(pid: string, path: string, isDir: boolean): Promise<void> {
+  const where = placeOf(getProject(pid)?.connectionId);
   const ok = await dialog.confirm({
     title: `Delete ${basename(path)}?`,
-    message: isDir ? 'The folder and everything in it is deleted on the server. This cannot be undone.' : 'The file is deleted on the server. This cannot be undone.',
+    message: isDir ? `The folder and everything in it is deleted ${where}. This cannot be undone.` : `The file is deleted ${where}. This cannot be undone.`,
     confirmText: 'Delete',
     destructive: true,
   });

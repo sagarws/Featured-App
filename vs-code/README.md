@@ -1,10 +1,14 @@
-# MobileCode — a mobile code editor for your server (Android)
+# MobileCode — a mobile code editor for Android (local and over SSH)
 
-A VS Code–style workspace on an Android phone that works **directly on a remote machine over
-SSH**: browse and edit files, run a real terminal, use git, search the project, and run the real
-**Claude Code CLI** in a terminal on the server — with Claude's own permission prompts.
+A VS Code–style workspace on an Android phone with two modes:
 
-Nothing is stored on a middle server: the phone talks SSH to your VPS/Mac/Linux box.
+* **Local workspace.** Projects live on the phone. MobileCode bundles its own Linux environment (Alpine Linux, run by proot inside the app; no Termux app needed), which provides:
+  * a real terminal;
+  * Git, Node.js, npm, Python and pip from Alpine's signed repositories;
+  * dev servers you can open in the phone's browser.
+* **Remote workspace.** Works directly on a VPS/Mac/Linux box over SSH: files, terminal, git and the real **Claude Code CLI** on the server.
+
+Nothing goes through a middle server. Local projects never leave the phone unless you push them.
 
 | Spec & status | |
 | --- | --- |
@@ -12,8 +16,16 @@ Nothing is stored on a middle server: the phone talks SSH to your VPS/Mac/Linux 
 | [`PROJECT_REQUIREMENTS.md`](PROJECT_REQUIREMENTS.md) | Decisions and requirements |
 | [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) | Architecture and phases |
 | [`progress.md`](progress.md) | What is done **and how it was tested**, known issues |
+| [`ANDROID_RUNTIME_LIMITATIONS.md`](ANDROID_RUNTIME_LIMITATIONS.md) | Embedded Linux runtime: feasibility, architecture, licensing, limits |
+| [`LOCAL_DEVELOPMENT_SETUP.md`](LOCAL_DEVELOPMENT_SETUP.md) | Using the local workspace on the phone |
 
 ## Features
+- **Local workspace.**
+  * Clone over https into app storage (JGit, with progress and cancel); private repositories with a GitHub token stored in the Android Keystore.
+  * New/open/delete projects; Git panel on local repositories.
+  * **Linux environment** screen with verified tools and an `apk` package manager with live logs.
+  * Terminals run in the runtime, in the project folder; a foreground service keeps them running in the background.
+  * The official Claude CLI runs in the runtime: install it under Tools, then start it from a local project.
 - **Connections** — password, imported private key, or an ed25519 key generated on the phone
   (copy its public key into `~/.ssh/authorized_keys`). Host keys are pinned by SHA-256
   fingerprint after you confirm them. Secrets are encrypted with an Android Keystore key.
@@ -49,10 +61,25 @@ npm run build:web              # rebuild the editor/terminal WebView pages after
 npm run apk:release            # android/app/build/outputs/apk/release/app-release.apk
 ```
 
+The embedded runtime's binaries (proot, talloc, libandroid-shmem and the Alpine minirootfs) are vendored into `android/app/src/main/{jniLibs,assets}`. Every file is pinned to a SHA-256 taken from signature-verified sources. To refresh them, update the pins and run:
+
+```sh
+node scripts/fetch-runtime.mjs
+```
+
+Debug builds include an instrumentation probe that runs checks inside the app process without UI:
+
+```sh
+adb shell am instrument -w -e step env,wx,install com.mobilecode/.RuntimeProbe
+```
+
 Layout:
 
 ```
 android/app/src/main/java/com/mobilecode/ssh/   Kotlin SSH/SFTP/PTY module (sshj) + Keystore secrets
+android/app/src/main/java/com/mobilecode/local/ LocalDev module: app-storage files, JGit, PTY, LinuxRuntime, RuntimeService
+android/pty/                                     JNI forkpty library
+src/services/host, src/services/local, src/services/runtime   Local/Remote host abstraction, runtime + apk layer
 src/specs/NativeSsh.ts                           TurboModule spec
 src/services/ssh, src/services/remote            typed SSH facade, remote fs/git/search, path checks
 src/features/<feature>/                          connections, projects, workspace, explorer, editor,
@@ -64,4 +91,5 @@ iOS is not supported (the SSH module is Android-only). Release builds are signed
 template debug key: replace it before distributing.
 
 Third-party: CodeMirror (MIT), xterm.js (MIT), sshj (Apache-2.0), Bouncy Castle (MIT),
-Codicons font (CC-BY-4.0).
+Codicons font (CC-BY-4.0), Eclipse JGit (EDL-1.0), proot (GPL-2.0), talloc (LGPL-3.0),
+libandroid-shmem (BSD-3-Clause), Alpine Linux minirootfs (various). Sources for the GPL/LGPL parts are listed in ANDROID_RUNTIME_LIMITATIONS.md §4.

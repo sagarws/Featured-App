@@ -4,10 +4,12 @@ import React, { useMemo } from 'react';
 import { ConnectionEditScreen } from '../features/connections/screens/ConnectionEditScreen';
 import { CommitScreen } from '../features/git/screens/CommitScreen';
 import { DiffScreen } from '../features/git/screens/DiffScreen';
+import { CloneScreen } from '../features/projects/screens/CloneScreen';
 import { FolderPickerScreen } from '../features/projects/screens/FolderPickerScreen';
 import { HomeScreen } from '../features/projects/screens/HomeScreen';
 import { useProjects } from '../features/projects/store';
 import { SettingsScreen } from '../features/settings/screens/SettingsScreen';
+import { RuntimeScreen } from '../features/runtime/screens/RuntimeScreen';
 import { WorkspaceScreen } from '../features/workspace/screens/WorkspaceScreen';
 import { useTheme } from '../theme';
 import type { RootStackParamList } from './types';
@@ -50,6 +52,8 @@ export function RootNavigator() {
         <Stack.Screen name="Settings" component={SettingsScreen} />
         <Stack.Screen name="Diff" component={DiffScreen} />
         <Stack.Screen name="Commit" component={CommitScreen} />
+        <Stack.Screen name="Clone" component={CloneScreen} options={{ title: 'Clone repository' }} />
+        <Stack.Screen name="Runtime" component={RuntimeScreen} options={{ title: 'Linux environment' }} />
       </Stack.Navigator>
     </NavigationContainer>
   );

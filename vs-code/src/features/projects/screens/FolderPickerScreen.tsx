@@ -2,9 +2,11 @@ import React, { useCallback, useEffect, useLayoutEffect, useState } from 'react'
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { ScreenProps } from '../../../navigation/types';
-import { isDirLike } from '../../../services/remote/fs';
-import { dirname, join, shellQuote, validateName } from '../../../services/remote/paths';
-import { describeError, ssh, type RemoteEntry } from '../../../services/ssh';
+import { isDirLike } from '../../../services/workspace/fs';
+import { hostFor, isLocal } from '../../../services/host';
+import { local } from '../../../services/local';
+import { dirname, isInside, join, validateName } from '../../../services/remote/paths';
+import { describeError, type RemoteEntry } from '../../../services/ssh';
 import { Banner, Button, IconButton } from '../../../shared/components/controls';
 import { dialog, toast } from '../../../shared/components/dialogs';
 import { Icon } from '../../../shared/components/Icon';
@@ -14,13 +16,20 @@ import { useConnRuntime } from '../../connections/store';
 import { useSettings } from '../../settings/store';
 import { useProjects } from '../store';
 
-/** Browse folders on a connection and pick one as the project root. */
+/**
+ * Browse folders and pick one as the project root: on a server (SFTP) or, for
+ * connectionId 'local', inside this device's workspaces folder (never above it).
+ */
 export function FolderPickerScreen({ navigation, route }: ScreenProps<'FolderPicker'>) {
   const { connectionId } = route.params;
   const s = useStyles(makeStyles);
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
-  const home = useConnRuntime(st => st.byId[connectionId]?.home);
+  const onDevice = isLocal(connectionId);
+  const remoteHome = useConnRuntime(st => st.byId[connectionId]?.home);
+  const [workspaces, setWorkspaces] = useState<string | undefined>();
+  const home = onDevice ? workspaces : remoteHome;
+  const host = hostFor(connectionId);
   const showHidden = useSettings(st => st.showHiddenFiles);
   const [path, setPath] = useState<string | null>(null);
   const [entries, setEntries] = useState<RemoteEntry[]>([]);
@@ -35,8 +44,11 @@ export function FolderPickerScreen({ navigation, route }: ScreenProps<'FolderPic
       setError(null);
       try {
         await ensureConnected(connectionId);
-        const real = await ssh.realpath(connectionId, expand(target));
-        const list = await ssh.list(connectionId, real);
+        const base = onDevice ? (await local.paths()).workspaces : undefined;
+        if (base && !workspaces) setWorkspaces(base);
+        const real = await host.realpath(expand(target === '.' && base ? base : target));
+        if (base && !isInside(base, real)) throw new Error('Local projects live in the app’s workspaces folder');
+        const list = await host.list(real);
         setPath(real);
         setEntries(
           list
@@ -49,7 +61,7 @@ export function FolderPickerScreen({ navigation, route }: ScreenProps<'FolderPic
         setLoading(false);
       }
     },
-    [connectionId, expand, showHidden],
+    [connectionId, expand, showHidden, onDevice, host, workspaces],
   );
 
   useEffect(() => {
@@ -81,8 +93,7 @@ export function FolderPickerScreen({ navigation, route }: ScreenProps<'FolderPic
     const name = await dialog.prompt({ title: 'New folder', validate: validateName, confirmText: 'Create' });
     if (!name) return;
     try {
-      const r = await ssh.exec(connectionId, `mkdir -- ${shellQuote(join(path, name))}`);
-      if (r.code !== 0) throw new Error(r.stderr.trim());
+      await host.mkdir(join(path, name));
       await load(join(path, name));
     } catch (e) {
       toast(describeError(e), 'error');
@@ -99,7 +110,7 @@ export function FolderPickerScreen({ navigation, route }: ScreenProps<'FolderPic
   return (
     <View style={s.screen}>
       <View style={s.pathBar}>
-        <IconButton icon="arrow-up" label="Parent folder" disabled={!path || path === '/'} onPress={() => path && load(dirname(path))} />
+        <IconButton icon="arrow-up" label="Parent folder" disabled={!path || path === '/' || (onDevice && path === home)} onPress={() => path && load(dirname(path))} />
         <IconButton icon="home" label="Home folder" onPress={() => load(home ?? '.')} />
         <Text style={s.path} numberOfLines={2}>
           {path ?? '…'}

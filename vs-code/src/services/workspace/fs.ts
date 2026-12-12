@@ -1,12 +1,16 @@
-import { ssh, SshError, type RemoteEntry } from '../ssh';
-import { basename, dirname, isInside, join, normalize, shellQuote } from './paths';
+import { hostFor, type Host } from '../host';
+import { basename, dirname, isInside, join, normalize } from '../remote/paths';
+import { SshError, type RemoteEntry } from '../ssh';
 
 /**
- * File operations on a project. Every path is checked against the project
- * root before anything is sent to the server.
+ * File operations on a project, local or remote (same code, different Host).
+ * Every path is checked against the project root before anything is done.
  */
-export class RemoteFs {
-  constructor(readonly connId: string, readonly root: string) {}
+export class WorkspaceFs {
+  readonly host: Host;
+  constructor(readonly connId: string, readonly root: string) {
+    this.host = hostFor(connId);
+  }
 
   private check(path: string): string {
     const p = normalize(path);
@@ -18,7 +22,7 @@ export class RemoteFs {
 
   /** Folders first, then files, case-insensitive. */
   async list(path: string, showHidden: boolean): Promise<RemoteEntry[]> {
-    const entries = await ssh.list(this.connId, this.check(path));
+    const entries = await this.host.list(this.check(path));
     return entries
       .filter(e => showHidden || !e.name.startsWith('.'))
       .sort((a, b) => {
@@ -29,15 +33,15 @@ export class RemoteFs {
   }
 
   stat(path: string) {
-    return ssh.stat(this.connId, this.check(path));
+    return this.host.stat(this.check(path));
   }
 
   read(path: string, maxBytes: number) {
-    return ssh.read(this.connId, this.check(path), maxBytes);
+    return this.host.read(this.check(path), maxBytes);
   }
 
   write(path: string, content: string, expectedMtime = -1) {
-    return ssh.write(this.connId, this.check(path), content, expectedMtime);
+    return this.host.write(this.check(path), content, expectedMtime);
   }
 
   /** Creates an empty file; refuses to overwrite one that exists. */
@@ -45,7 +49,7 @@ export class RemoteFs {
     const p = this.check(path);
     if (await this.exists(p)) throw new SshError('EXISTS', `${basename(p)} already exists`);
     await this.mkdirp(dirname(p));
-    await ssh.write(this.connId, p, '');
+    await this.host.write(p, '');
   }
 
   async createFolder(path: string): Promise<void> {
@@ -56,7 +60,7 @@ export class RemoteFs {
 
   async exists(path: string): Promise<boolean> {
     try {
-      await ssh.stat(this.connId, this.check(path));
+      await this.host.stat(this.check(path));
       return true;
     } catch (e) {
       if (e instanceof SshError && e.code === 'NOT_FOUND') return false;
@@ -65,20 +69,20 @@ export class RemoteFs {
   }
 
   rename(from: string, to: string) {
-    return ssh.rename(this.connId, this.check(from), this.check(to));
+    return this.host.rename(this.check(from), this.check(to));
   }
 
   /** Recursive delete. Never the project root itself. */
   async remove(path: string): Promise<void> {
     const p = this.check(path);
     if (p === normalize(this.root)) throw new SshError('INVALID_PATH', 'The project folder itself cannot be deleted here');
-    await this.run(`rm -rf -- ${shellQuote(p)}`);
+    await this.host.removeTree(p);
   }
 
   async copy(from: string, toDir: string): Promise<string> {
     const src = this.check(from);
     const dest = await this.freeName(join(this.check(toDir), basename(src)));
-    await this.run(`cp -R -- ${shellQuote(src)} ${shellQuote(dest)}`);
+    await this.host.copyTree(src, dest);
     return dest;
   }
 
@@ -88,13 +92,13 @@ export class RemoteFs {
     if (dest === src) return src;
     if (isInside(src, dest)) throw new SshError('INVALID_PATH', 'A folder cannot be moved into itself');
     if (await this.exists(dest)) throw new SshError('EXISTS', `${basename(dest)} already exists there`);
-    await ssh.rename(this.connId, src, dest);
+    await this.host.rename(src, dest);
     return dest;
   }
 
   private async mkdirp(path: string): Promise<void> {
     if (await this.exists(path)) return;
-    await this.run(`mkdir -p -- ${shellQuote(path)}`);
+    await this.host.mkdirp(path);
   }
 
   /** 'name copy', 'name copy 2', … next to the file, keeping the extension. */
@@ -110,14 +114,6 @@ export class RemoteFs {
       if (!(await this.exists(candidate))) return candidate;
     }
     throw new SshError('EXISTS', 'Too many copies');
-  }
-
-  private async run(command: string): Promise<void> {
-    const r = await ssh.exec(this.connId, command, { timeoutMs: 120000 });
-    if (r.code !== 0) {
-      const msg = r.stderr.trim() || `exit code ${r.code}`;
-      throw new SshError(/permission denied/i.test(msg) ? 'PERMISSION_DENIED' : 'COMMAND_FAILED', msg);
-    }
   }
 }
 

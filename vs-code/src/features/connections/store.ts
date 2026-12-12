@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { AuthMethod } from '../../services/ssh';
 import { StorageKeys, zustandStorage } from '../../store/mmkv';
+import { LOCAL_CONNECTION_ID } from '../../services/host';
 
 /** A saved machine. Never contains a password or private key (see secretIds). */
 export interface Connection {
@@ -69,8 +70,11 @@ export function setRuntime(id: string, patch: Partial<ConnRuntime>) {
 }
 
 const IDLE: ConnRuntime = { status: 'idle' };
+/** This device is always "connected" (see services/host LOCAL_CONNECTION_ID). */
+const LOCAL: ConnRuntime = { status: 'connected', hasTmux: false };
 
-/** Stable fallback object: a fresh one per call would re-render forever (useSyncExternalStore). */
-export const useConnStatus = (id: string | undefined) => useConnRuntime(s => (id ? s.byId[id] : undefined) ?? IDLE);
+/** Stable fallback objects: a fresh one per call would re-render forever (useSyncExternalStore). */
+export const useConnStatus = (id: string | undefined) =>
+  useConnRuntime(s => (id === LOCAL_CONNECTION_ID ? LOCAL : (id ? s.byId[id] : undefined) ?? IDLE));
 
 export const getConnection = (id: string) => useConnections.getState().connections.find(c => c.id === id);
