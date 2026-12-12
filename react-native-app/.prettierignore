@@ -1,0 +1,2 @@
+# xterm.js inlined by scripts/build-terminal-html.mjs
+src/features/remoteTerminal/components/terminalHtml.generated.ts

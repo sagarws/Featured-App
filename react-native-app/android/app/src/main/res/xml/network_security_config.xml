@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Release network policy. Everything stays HTTPS-only, with one exception:
+     Remote Terminal's relay (Featured App's remote server), which is reached
+     over a plain WebSocket. That is safe because what travels through it is
+     end-to-end encrypted and authenticated by the apps themselves (X25519 +
+     AES-256-GCM, Ed25519 keys); the relay only copies bytes it cannot read.
+     A relay behind wss:// needs no entry here. Debug builds override this
+     file (src/debug/res/xml) to keep Metro working. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">89.116.32.17</domain>
+    </domain-config>
+</network-security-config>

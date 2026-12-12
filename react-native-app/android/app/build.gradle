@@ -1,0 +1,222 @@
+apply plugin: "com.android.application"
+apply plugin: "org.jetbrains.kotlin.android"
+apply plugin: "com.facebook.react"
+
+// react-native-config: inject .env values into BuildConfig + resValues at build time.
+project.ext.envConfigFiles = [
+    debug:   ".env",
+    release: ".env",
+]
+apply from: project(':react-native-config').projectDir.getPath() + "/dotenv.gradle"
+
+/**
+ * This is the configuration block to customize your React Native Android app.
+ * By default you don't need to apply any configuration, just uncomment the lines you need.
+ */
+react {
+    /* Folders */
+    //   The root of your project, i.e. where "package.json" lives. Default is '../..'
+    // root = file("../../")
+    //   The folder where the react-native NPM package is. Default is ../../node_modules/react-native
+    // reactNativeDir = file("../../node_modules/react-native")
+    //   The folder where the react-native Codegen package is. Default is ../../node_modules/@react-native/codegen
+    // codegenDir = file("../../node_modules/@react-native/codegen")
+    //   The cli.js file which is the React Native CLI entrypoint. Default is ../../node_modules/react-native/cli.js
+    // cliFile = file("../../node_modules/react-native/cli.js")
+
+    /* Variants */
+    //   The list of variants to that are debuggable. For those we're going to
+    //   skip the bundling of the JS bundle and the assets. Default is "debug", "debugOptimized".
+    //   If you add flavors like lite, prod, etc. you'll have to list your debuggableVariants.
+    // debuggableVariants = ["liteDebug", "liteDebugOptimized", "prodDebug", "prodDebugOptimized"]
+
+    /* Bundling */
+    //   A list containing the node command and its flags. Default is just 'node'.
+    // nodeExecutableAndArgs = ["node"]
+    //
+    //   The command to run when bundling. By default is 'bundle'
+    // bundleCommand = "ram-bundle"
+    //
+    //   The path to the CLI configuration file. Default is empty.
+    // bundleConfig = file(../rn-cli.config.js)
+    //
+    //   The name of the generated asset file containing your JS bundle
+    // bundleAssetName = "MyApplication.android.bundle"
+    //
+    //   The entry file for bundle generation. Default is 'index.android.js' or 'index.js'
+    // entryFile = file("../js/MyApplication.android.js")
+    //
+    //   A list of extra flags to pass to the 'bundle' commands.
+    //   See https://github.com/react-native-community/cli/blob/main/docs/commands.md#bundle
+    // extraPackagerArgs = []
+
+    /* Hermes Commands */
+    //   The hermes compiler command to run. By default it is 'hermesc'
+    // hermesCommand = "$rootDir/my-custom-hermesc/bin/hermesc"
+    //
+    //   The list of flags to pass to the Hermes compiler. By default is "-O", "-output-source-map"
+    // hermesFlags = ["-O", "-output-source-map"]
+
+    /* Autolinking */
+    autolinkLibrariesWithApp()
+}
+
+/**
+ * Set this to true to Run Proguard on Release builds to minify the Java bytecode.
+ */
+def enableProguardInReleaseBuilds = false
+
+/**
+ * The preferred build flavor of JavaScriptCore (JSC)
+ *
+ * For example, to use the international variant, you can use:
+ * `def jscFlavor = io.github.react-native-community:jsc-android-intl:2026004.+`
+ *
+ * The international variant includes ICU i18n library and necessary data
+ * allowing to use e.g. `Date.toLocaleString` and `String.localeCompare` that
+ * give correct results when using with locales other than en-US. Note that
+ * this variant is about 6MiB larger per architecture than default.
+ */
+def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
+
+android {
+    ndkVersion rootProject.ext.ndkVersion
+    buildToolsVersion rootProject.ext.buildToolsVersion
+    compileSdk rootProject.ext.compileSdkVersion
+
+    // `namespace` is the internal Java/Kotlin package (R, BuildConfig) and must
+    // match the sources under java/com/rnboilerplate. `applicationId` is the
+    // published store identity — choose it once before the first release; Play
+    // treats a changed id as an unrelated app. If the two ever differ, update
+    // `build_config_package` in res/values/strings.xml to the namespace so
+    // react-native-config can still find BuildConfig.
+    namespace "com.rnboilerplate"
+    defaultConfig {
+        applicationId "com.rnboilerplate"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        // Play rejects any bundle whose versionCode is not strictly greater than
+        // the highest already uploaded to this listing.
+        versionCode 3
+        versionName "2.0.0"
+    }
+    // Release key settings: `-P` / ~/.gradle/gradle.properties first, else the
+    // project-local, gitignored android/keystore.properties (so one machine's
+    // projects don't share a key).
+    def keystoreProps = new Properties()
+    def keystorePropsFile = rootProject.file('keystore.properties')
+    if (keystorePropsFile.exists()) {
+        keystorePropsFile.withInputStream { keystoreProps.load(it) }
+    }
+    def signingValue = { String key -> project.findProperty(key) ?: keystoreProps.getProperty(key) }
+    def hasUploadKey = signingValue('APP_UPLOAD_STORE_FILE') != null
+
+    signingConfigs {
+        debug {
+            storeFile file('debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+        // Upload key for store builds. Credentials come from
+        // `~/.gradle/gradle.properties`, android/keystore.properties or CI
+        // secrets — never commit them, and
+        // keep the keystore itself out of the repo (`*.jks` is gitignored).
+        // Until APP_UPLOAD_STORE_FILE is set, release builds fall back to the
+        // debug key so `npm run apk:release` still works locally.
+        if (hasUploadKey) {
+            release {
+                storeFile file(signingValue('APP_UPLOAD_STORE_FILE'))
+                storePassword signingValue('APP_UPLOAD_STORE_PASSWORD')
+                keyAlias signingValue('APP_UPLOAD_KEY_ALIAS')
+                keyPassword signingValue('APP_UPLOAD_KEY_PASSWORD')
+            }
+        }
+    }
+    // NewPipeExtractor (YouTube Downloader) uses java.nio / java.time APIs
+    // missing below Android 13; desugaring backports them (minSdk 24).
+    compileOptions {
+        coreLibraryDesugaringEnabled true
+    }
+    // JVM unit tests: Android framework stubs (e.g. Color.parseColor in
+    // config defaults) return defaults instead of throwing.
+    testOptions {
+        unitTests.returnDefaultValues = true
+    }
+    buildTypes {
+        debug {
+            // Same key as release when Akshar's own key is set up, so Google
+            // sign-in (matched by package + SHA-1) works in every build. The
+            // shared React Native debug key is registered to another project.
+            signingConfig hasUploadKey ? signingConfigs.release : signingConfigs.debug
+        }
+        release {
+            signingConfig hasUploadKey ? signingConfigs.release : signingConfigs.debug
+            minifyEnabled enableProguardInReleaseBuilds
+            proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
+        }
+    }
+}
+
+dependencies {
+    // 8D Audio Studio: native DSP engine + Media3 player (media session,
+    // notification, lock screen, headset buttons, audio focus, pitch-preserving speed).
+    implementation(project(":spatialaudio"))
+    implementation("androidx.media3:media3-exoplayer:1.9.0")
+    implementation("androidx.media3:media3-session:1.9.0")
+    // The version of react-native is set by the React Native Gradle Plugin
+    implementation("com.facebook.react:react-android")
+
+    if (hermesEnabled.toBoolean()) {
+        implementation("com.facebook.react:hermes-android")
+    } else {
+        implementation jscFlavor
+    }
+
+    // On-device OCR (screenocr/OcrEngine.kt). The bundled variants ship the
+    // models inside the APK: fully offline, no Play Services download, no
+    // first-run network. Latin covers English; Devanagari covers Hindi and
+    // also reads Latin script, which the mixed mode relies on.
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
+    // Gujarati OCR — ML Kit has no Gujarati model. Tesseract 5 with the
+    // tessdata_fast guj+eng models bundled in assets/tessdata (Apache-2.0).
+    // 4.8.0+ ships 16 KB-aligned native libraries.
+    implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
+
+    // Remote Access: native Argon2id for the password check
+    // (remote/RemoteControlModule.kt). Already pulled in by another library;
+    // declared so it cannot silently disappear.
+    implementation("org.bouncycastle:bcprov-jdk15to18:1.78.1")
+
+    // Utility tools (utility/). Camera preview + analysis for the QR/barcode
+    // scanner; the barcode model is bundled (offline, no Play download).
+    implementation("androidx.camera:camera-camera2:1.6.2")
+    implementation("androidx.camera:camera-lifecycle:1.6.2")
+    implementation("androidx.camera:camera-view:1.6.2")
+    implementation("com.google.mlkit:barcode-scanning:17.3.0")
+    // Document scanner: Google's on-device scanner UI (edge detection, crop,
+    // perspective correction, filters) via Play services; needs no camera
+    // permission and sends nothing off the device.
+    implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
+    // AR Measure. "AR Optional" in the manifest: installs everywhere, and
+    // the tool explains when a phone doesn't support ARCore.
+    implementation("com.google.ar:core:1.57.0")
+    // Network Inspector: document-start capture script, scoped by Chromium to
+    // the allowed origins (same version react-native-webview builds against).
+    implementation("androidx.webkit:webkit:1.14.0")
+
+    // Utility → YouTube Downloader (ytdownload/): reads video details and
+    // stream URLs and solves YouTube's player challenges. JitPack; needs the
+    // nio desugaring below and the Rhino keep rules in proguard-rules.pro.
+    implementation("com.github.teamnewpipe:NewPipeExtractor:v0.26.5")
+    // Share Live Camera (livecamera/): QR codes for the share link, drawn
+    // natively (encoder only; no camera or scanning code).
+    implementation("com.google.zxing:core:3.5.3")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
+
+    // JVM unit tests for the pure OCR text assembly (src/test).
+    testImplementation("junit:junit:4.13.2")
+    // Real org.json for JVM tests (android.jar only has stubs).
+    testImplementation("org.json:json:20240303")
+}

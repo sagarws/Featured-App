@@ -1,0 +1,244 @@
+<resources>
+    <string name="app_name">Akshar</string>
+    <!--
+      Where react-native-config looks for the generated BuildConfig. It
+      otherwise reflects on getPackageName() (the applicationId), which breaks
+      as soon as applicationId and namespace differ. Keep this equal to the
+      `namespace` in app/build.gradle.
+    -->
+    <string name="build_config_package">com.rnboilerplate</string>
+
+    <!-- Floating capture button (native; the React Native UI uses i18next). -->
+    <string name="screen_ocr_bubble_description">Capture text from the screen. Long press to open the app.</string>
+    <string name="screen_ocr_copied">Text copied successfully</string>
+    <string name="screen_ocr_captured">Text captured. Long-press the button to review it.</string>
+    <string name="screen_ocr_no_text">No readable text found on this screen</string>
+    <string name="screen_ocr_failed">Couldn\'t read the text. Please try again.</string>
+    <string name="screen_ocr_capture_failed">Couldn\'t capture the screen. Please try again.</string>
+    <string name="screen_ocr_clipboard_failed">Text captured, but copying to the clipboard failed</string>
+    <string name="screen_ocr_capture_stopped">Screen capture stopped. Turn the floating button on again in the app.</string>
+    <string name="screen_ocr_shared_app_hidden">You shared only one app. Open that app to read it, or turn the floating button off and on to share another app or the entire screen.</string>
+    <string name="screen_ocr_capture_unavailable">Screen capture could not start</string>
+    <string name="screen_ocr_overlay_revoked">\"Display over other apps\" is off. Allow it in the app to continue.</string>
+    <string name="screen_ocr_channel_name">Floating text capture</string>
+    <string name="screen_ocr_channel_description">Shown while the floating capture button is on</string>
+    <string name="screen_ocr_notification_title">Floating text capture is on</string>
+    <string name="screen_ocr_notification_text">Tap the floating button to copy text from the screen</string>
+    <string name="screen_ocr_notification_stop">Stop</string>
+
+    <!-- Read-aloud controller -->
+    <string name="reading_mode_speak">Speaking</string>
+    <string name="reading_mode_scroll">Speak + auto-scroll</string>
+    <string name="reading_status_capturing">Capturing screen…</string>
+    <string name="reading_status_ocr">Reading text…</string>
+    <string name="reading_status_speaking">Speaking</string>
+    <string name="reading_status_section">Section %1$d</string>
+    <string name="reading_status_paused">Paused</string>
+    <string name="reading_status_scrolling">Scrolling…</string>
+    <string name="reading_status_manual">Scroll, then tap ▶</string>
+    <string name="reading_status_complete">Finished</string>
+    <string name="reading_status_stopped">Stopped</string>
+    <string name="reading_status_error">Couldn\'t continue</string>
+    <string name="reading_pause">Pause</string>
+    <string name="reading_resume">Resume</string>
+    <string name="reading_restart">Restart section</string>
+    <string name="reading_next">Next section</string>
+    <string name="reading_continue">Continue after scrolling</string>
+    <string name="reading_copy">Copy text</string>
+    <string name="reading_stop">Stop reading</string>
+    <string name="reading_error_speech">Speech failed. Check the text-to-speech engine in the app settings.</string>
+    <string name="reading_error_voice">The selected voice isn\'t installed. Open Speech &amp; Voice in the app to install it.</string>
+    <string name="reading_end_of_page">Reached the end of the page</string>
+    <string name="reading_limit_reached">Stopped at the reading limit</string>
+
+    <!-- Apply translation (Gemini) -->
+    <string name="translate_status_translating">Translating…</string>
+    <string name="translate_status_translating_to">Translating to %1$s…</string>
+    <string name="translate_error_no_key">Refinement or translation is on but no Gemini API key is saved (Settings → General → Gemini AI)</string>
+    <string name="refine_status_refining">Refining text…</string>
+    <string name="translate_error_no_consent">Turn on Apply translation in Settings → Translation</string>
+    <string name="translate_error_model">The Gemini model isn\'t available for this key. Pick another in Settings → General → Gemini AI.</string>
+    <string name="translate_error_no_internet">No internet connection — translation needs the network</string>
+    <string name="translate_error_invalid_key">The Gemini API key was rejected. Check it in Settings.</string>
+    <string name="translate_error_api_disabled">The Gemini API isn\'t enabled for this key\'s project</string>
+    <string name="translate_error_quota">Gemini quota or rate limit reached. Try again later.</string>
+    <string name="translate_error_safety">Gemini declined to translate this text</string>
+    <string name="translate_error_server">Gemini had a problem. Try again.</string>
+    <string name="translate_error_timeout">Translation timed out. Try again.</string>
+    <string name="translate_error_bad_response">Gemini returned an unexpected answer. Try again.</string>
+
+    <!-- Audio sharing (Chrome extension) -->
+    <string name="audio_share_channel">Audio sharing requests</string>
+    <string name="audio_share_request_title">%1$s wants to hear Akshar</string>
+    <string name="audio_share_request_body">Allow only if the computer shows code %1$s</string>
+    <string name="audio_share_allow">Allow</string>
+    <string name="audio_share_deny">Deny</string>
+
+    <!-- File Management -->
+    <string name="video_play_failed">This video can\'t be played here. Open it in Google Drive instead.</string>
+
+    <!-- Speak with pagination -->
+    <string name="reading_mode_pagination">Speak + next page</string>
+    <string name="pagination_status_page">Page %1$d</string>
+    <string name="pagination_status_clicking">Opening next page…</string>
+    <string name="pagination_status_waiting">Waiting for the page…</string>
+    <string name="pagination_recalibrate">Reposition Next button</string>
+    <string name="pagination_retry_once">Retry once</string>
+    <string name="pagination_skip_page">Skip this page</string>
+    <string name="pagination_next_now">Next page now</string>
+    <string name="pagination_issue_no_target">Pin the Next Page button first</string>
+    <string name="pagination_issue_target_invalid">The screen changed. Reposition the Next button.</string>
+    <string name="pagination_issue_target_not_found">The Next button isn\'t on screen</string>
+    <string name="pagination_issue_app_changed">A different app is open</string>
+    <string name="pagination_issue_no_permission">Turn on Akshar in Accessibility settings to press Next</string>
+    <string name="pagination_issue_click_failed">Couldn\'t press the Next button</string>
+    <string name="pagination_issue_page_not_changed">The next page could not be detected</string>
+    <string name="pagination_issue_empty_page">No readable text on this page</string>
+    <string name="pagination_issue_page_limit">Stopped at the page limit</string>
+    <string name="pagination_issue_last_page">Reached the last page</string>
+    <string name="pagination_target_saved">Next button position saved</string>
+    <string name="pagination_content_unavailable">This button can\'t be tracked as it moves, so its fixed screen position was saved</string>
+    <string name="picker_hint">Drag the crosshair onto the Next Page button, then tap Save.</string>
+    <string name="picker_marker">Next button marker. Drag to position.</string>
+    <string name="picker_cancel">Cancel</string>
+    <string name="picker_save">Save</string>
+    <string name="picker_anchor_screen">Fixed position</string>
+    <string name="picker_anchor_content">Moves with page</string>
+
+    <!-- Manage Life widget (labels after the first update come from the app's i18n) -->
+    <string name="life_widget_label">Manage Life</string>
+    <string name="followup_channel_name">Follow-up reminders</string>
+    <string name="photo_widget_label">Photo</string>
+    <string name="photo_widget_description">One of your photos, at any size. Fit, fill or crop it in the app.</string>
+    <string name="photo_widget_empty">Tap to choose a photo</string>
+    <string name="photo_widget_unnamed">Photo %1$d</string>
+    <string name="photo_widget_choose_title">Show which photo?</string>
+    <string name="photo_widget_choose_new">Choose a new photo…</string>
+    <string name="photo_widget_import_failed">Couldn\'t read that photo. Try another one.</string>
+    <string name="alarms_channel_ringing">Ringing alarms</string>
+    <string name="alarms_channel_silent">Silent reminders and timers</string>
+    <string name="alarms_channel_fallback">Alarms (sound)</string>
+    <string name="alarms_channel_fallback_vibrate">Alarms (vibration)</string>
+    <string name="alarms_snooze">Snooze %1$d min</string>
+    <string name="alarms_dismiss">Dismiss</string>
+    <string name="followup_channel_description">Reminders for follow-ups and birthdays you scheduled in Follow Up.</string>
+    <string name="followup_reminder_public">Follow-up reminder</string>
+    <string name="life_widget_description">Today\'s targets with progress and quick logging</string>
+    <string name="life_widget_title">Today\'s targets</string>
+    <string name="life_widget_setup">Open Akshar → Manage Life to add tasks.</string>
+
+    <!-- Accessibility service (shown in Android settings) -->
+    <string name="eightd_service_label">8D Audio volume helper</string>
+    <string name="eightd_service_summary">Lets 8D Audio Studio play only the 8D version of other apps\' sound</string>
+    <string name="eightd_service_description">Used only by 8D Audio Studio\'s \"Hear only the 8D sound\" mode. It gives the 8D sound its own volume, so the original app can be silenced (media volume 0) while you hear the 8D version, and while that mode is on the volume keys change the 8D volume. It reads no screen content and no keys other than volume up/down, stores and sends nothing, and does nothing while the mode is off. Turn it off here at any time.</string>
+    <string name="scroll_service_label">Akshar page turner</string>
+    <string name="scroll_service_summary">Scrolls or turns the page while Akshar reads it aloud</string>
+    <string name="scroll_service_description">Used only by Akshar\'s read-aloud modes: \"Speak with auto-scroll\" scrolls the app you are reading after a section is read, and \"Speak with pagination\" presses the Next Page button you pinned after a page is read. It looks only for that scrollable area or button, does not read, store or send screen content, and does nothing while you are not using these modes. Turn it off here at any time.</string>
+
+    <!-- Screen recorder (Utility) — its own button, separate from the OCR button -->
+    <string name="rec_mode_screenshot">Screenshot</string>
+    <string name="rec_mode_screen">Screen Recording</string>
+    <string name="rec_mode_voice">Voice Recording</string>
+    <string name="rec_mode_screen_voice">Screen + Voice</string>
+    <string name="rec_mode_screenshot_desc">Capture the current screen</string>
+    <string name="rec_mode_screen_desc">Record screen video</string>
+    <string name="rec_mode_voice_desc">Record system audio</string>
+    <string name="rec_mode_screen_voice_desc">Record screen and audio together</string>
+    <string name="rec_menu_title">Tap the button to…</string>
+    <string name="rec_menu_selected">Selected</string>
+    <string name="rec_bubble_description">Recorder: %1$s. Tap to start, long-press to change mode, drag to move.</string>
+    <string name="rec_bubble_stop">Stop recording</string>
+    <string name="rec_pause">Pause</string>
+    <string name="rec_resume">Resume</string>
+    <string name="rec_stop">Stop</string>
+    <string name="rec_end_capture">End screen capture</string>
+    <string name="rec_controls_detail">Part %1$d · %2$s</string>
+    <string name="rec_content_video_only">Video only</string>
+    <string name="rec_content_video_with">Video + %1$s</string>
+    <string name="rec_content_system">system audio</string>
+    <string name="rec_content_mic">microphone</string>
+    <string name="rec_content_system_mic">system audio + microphone</string>
+    <string name="rec_busy">Wait for the current recording to finish</string>
+    <string name="rec_stop_to_change_mode">Stop recording to change the mode</string>
+    <string name="rec_mic_denied">Allow microphone access to record audio</string>
+    <string name="rec_start_failed">Couldn\'t start recording</string>
+    <string name="rec_storage_low">Not enough free storage — recording stopped safely</string>
+    <string name="rec_dir_missing">A save folder is no longer accessible. Choose it again in Recording settings.</string>
+    <string name="rec_system_audio_unsupported">System audio needs Android 10 or later — recording without it</string>
+    <string name="rec_audio_failed">Couldn\'t start audio capture</string>
+    <string name="rec_audio_partial">Some audio sources couldn\'t start — recording with what is available</string>
+    <string name="rec_capture_ended">Screen capture ended — recording saved up to now</string>
+    <string name="rec_nothing_recorded">Nothing was recorded</string>
+    <string name="rec_segments_saved">Recording saved as parts (merge from Recordings)</string>
+    <string name="rec_saved">Recording saved</string>
+    <string name="rec_merge_failed">Couldn\'t merge the parts — they were kept; retry from Recordings</string>
+    <string name="rec_screenshot_saved">Screenshot saved</string>
+    <string name="rec_screenshot_failed">Couldn\'t capture the screen</string>
+    <string name="rec_screenshot_protected">This screen may be protected — the app showing it blocks screenshots</string>
+    <string name="rec_save_failed">Couldn\'t save — check storage and the save folder</string>
+    <string name="rec_preview_image">Screenshot preview. Tap to edit.</string>
+    <string name="rec_preview_edit">Edit</string>
+    <string name="rec_preview_save">Save</string>
+    <string name="rec_preview_discard">Discard</string>
+    <string name="rec_channel_name">Screen recorder</string>
+    <string name="rec_channel_description">Shown while the recorder holds screen capture, records or merges a recording.</string>
+    <string name="rec_notif_recording">Recording · %1$s</string>
+    <string name="rec_notif_paused">Paused · %1$s</string>
+    <string name="rec_notif_merging">Saving recording…</string>
+    <string name="rec_notif_ready">Screen capture allowed</string>
+    <string name="rec_notif_ready_text">Tap the recording button to capture. End it here at any time.</string>
+    <string name="rec_editor_open_failed">Couldn\'t open the screenshot</string>
+    <string name="rec_editor_cancel">Cancel</string>
+    <string name="rec_editor_undo">Undo</string>
+    <string name="rec_editor_redo">Redo</string>
+    <string name="rec_editor_clear">Clear</string>
+    <string name="rec_editor_save">Save</string>
+    <string name="rec_editor_apply_crop">Apply crop</string>
+    <string name="rec_editor_thickness">Brush thickness</string>
+    <string name="rec_editor_text_hint">Text</string>
+    <string name="rec_editor_text_background">Background behind text</string>
+    <string name="rec_editor_add">Add</string>
+    <string name="rec_editor_clear_confirm">Remove all annotations and the crop?</string>
+    <string name="rec_editor_discard_confirm">Discard your edits?</string>
+    <string name="rec_editor_discard">Discard</string>
+    <string name="rec_editor_keep_editing">Keep editing</string>
+    <string name="rec_tool_pen">Pen</string>
+    <string name="rec_tool_highlighter">Highlighter</string>
+    <string name="rec_tool_text">Text</string>
+    <string name="rec_tool_move">Move text</string>
+    <string name="rec_tool_rect">Rectangle</string>
+    <string name="rec_tool_arrow">Arrow</string>
+    <string name="rec_tool_blur">Pixelate</string>
+    <string name="rec_tool_crop">Crop</string>
+    <string name="rec_color_red">Red</string>
+    <string name="rec_color_yellow">Yellow</string>
+    <string name="rec_color_green">Green</string>
+    <string name="rec_color_blue">Blue</string>
+    <string name="rec_color_white">White</string>
+    <string name="rec_color_black">Black</string>
+
+    <!-- Remote Access (native parts; the React Native UI uses i18next). -->
+    <string name="remote_service_label">Akshar Remote Access</string>
+    <string name="remote_service_summary">Lets a computer or phone you allowed tap, swipe and type on this phone during a remote session.</string>
+    <string name="remote_service_description">Used only while a Remote Access session that you accepted in the app is running with full control. It performs the taps, swipes, scrolls, Back/Home and typing sent by the other device, and reads only the text field you are typing into. Nothing is stored. Turn it off at any time; the other device can then only view.</string>
+    <string name="remote_channel_name">Remote Access requests</string>
+    <string name="remote_channel_description">A device asks to view or control this phone</string>
+    <!-- Utility → YouTube Downloader (ytdownload/) -->
+    <string name="yt_channel_name">Video downloads</string>
+    <string name="yt_notif_starting">Starting…</string>
+    <string name="yt_notif_downloading">Downloading</string>
+    <string name="yt_notif_merging">Saving</string>
+    <string name="yt_notif_done">Download complete</string>
+    <string name="yt_notif_failed">Download failed</string>
+    <string name="yt_action_cancel">Cancel</string>
+
+    <!-- Share Live Camera service notification -->
+    <string name="live_camera_channel_name">Live camera</string>
+    <string name="live_camera_title">Sharing live camera</string>
+    <string name="live_camera_action_stop">Stop</string>
+    <!-- 8D Audio Studio → Other apps: capture service notification -->
+    <string name="system_audio_channel_name">8D sound for other apps</string>
+    <string name="system_audio_notif_title">8D sound for other apps is on</string>
+    <string name="system_audio_notif_text">Playing other apps\' sound through the 8D engine</string>
+    <string name="system_audio_action_stop">Stop</string>
+</resources>
