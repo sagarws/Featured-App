@@ -8,6 +8,7 @@ import { cancelQueueJob, clearPrinterQueue, findPrinter, refreshPrinters, releas
 import { buildTestPdf } from './print/testPage'
 import { updateSettings } from './settings'
 import { checkAccessPassword, setFeatureAccess } from './featureAccess'
+import { applyTerminalAccess } from './terminal/service'
 import { isSidebarFeature } from '@shared/constants/sidebarFeatures'
 import { notify, snapshot } from './state'
 import { checkForUpdates, installUpdate, onAutoUpdateChanged, openUpdateLink } from './updates'
@@ -203,6 +204,8 @@ export const registerIpc = (): void => {
     if (!check.ok) return check
     if (!isSidebarFeature(id) || typeof enabled !== 'boolean') return { ok: false, error: 'Unknown tab.' }
     setFeatureAccess(id, enabled)
+    // Remote Terminal's tab switched off also stops phones from connecting.
+    if (id === 'terminal') applyTerminalAccess()
     notify()
     return { ok: true, value: undefined }
   })

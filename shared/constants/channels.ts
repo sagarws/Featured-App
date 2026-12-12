@@ -271,3 +271,16 @@ export const VPS_IPC = {
   /** Push: VpsStatus, on every change. */
   status: 'vps:status'
 } as const
+
+/** Remote Terminal: phones using this computer's terminals — see electron/main/terminal. Main window only. */
+export const TERMINAL_IPC = {
+  getStatus: 'terminal:get-status',
+  setEnabled: 'terminal:set-enabled',
+  startPairing: 'terminal:start-pairing',
+  cancelPairing: 'terminal:cancel-pairing',
+  removePhone: 'terminal:remove-phone',
+  disconnectPhone: 'terminal:disconnect-phone',
+  enableAgentRemote: 'terminal:enable-agent-remote',
+  /** Push: TerminalStatus. */
+  status: 'terminal:status'
+} as const

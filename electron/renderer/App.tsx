@@ -12,6 +12,7 @@ import FileSharePage from './fileshare/FileSharePage'
 import TranscriptPage from './transcriber/TranscriptPage'
 import RemoteDesktopPage from './remote/RemoteDesktopPage'
 import VpsManagerPage from './vps/VpsManagerPage'
+import RemoteTerminalPage from './terminal/RemoteTerminalPage'
 import SystemAudioPermissionDialog from './recorder/components/SystemAudioPermissionDialog'
 
 const App = ({ state }: { state: AgentState }) => {
@@ -43,6 +44,7 @@ const App = ({ state }: { state: AgentState }) => {
           {page === 'recorder' && <RecorderPage />}
           {page === 'transcripts' && <TranscriptPage />}
           {page === 'remote' && <RemoteDesktopPage />}
+          {page === 'terminal' && <RemoteTerminalPage />}
           {page === 'vps' && <VpsManagerPage />}
           {page === 'settings' && <SettingsPage state={state} />}
           {page === null && <Box sx={{ color: 'text.secondary', textAlign: 'center', mt: 10 }}>No features are switched on for this computer.</Box>}

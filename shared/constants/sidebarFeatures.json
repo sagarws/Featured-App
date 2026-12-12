@@ -5,6 +5,7 @@
   "recorder": false,
   "transcripts": false,
   "remote": false,
+  "terminal": true,
   "vps": false,
   "settings": false
 }

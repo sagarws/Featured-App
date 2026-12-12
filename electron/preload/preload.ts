@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import { FILESHARE_IPC, GOOGLE_IPC, IPC, RECORDER_IPC, REMOTE_IPC, SCREENSHOT_IPC, TRANSCRIBER_IPC, VPS_IPC } from '@shared/constants/channels'
+import { FILESHARE_IPC, GOOGLE_IPC, IPC, RECORDER_IPC, REMOTE_IPC, SCREENSHOT_IPC, TERMINAL_IPC, TRANSCRIBER_IPC, VPS_IPC } from '@shared/constants/channels'
 import type { AgentState, Result, ThemeMode, UpdateStatus } from '@shared/types/agent'
 import type { SidebarFeature } from '@shared/constants/sidebarFeatures'
 import type {
@@ -44,6 +44,7 @@ import type {
   WindowChoice
 } from '@shared/types/screenshot'
 import type { VpsAccessMode, VpsConvertOptions, VpsDisconnectOptions, VpsLoginChange, VpsMetrics, VpsNetwork, VpsStatus, VpsSystemInfo } from '@shared/types/vps'
+import type { TerminalStatus } from '@shared/types/terminal'
 import type { TranscriptExportFormat, TranscriptJob, TranscriptLanguage, TranscriptModel, TranscriptModelInfo } from '@shared/types/transcriber'
 
 /** Subscribe to a push channel; returns the unsubscribe. */
@@ -331,6 +332,18 @@ const api = {
         listener: (command: { type: 'start' } | { type: 'stop' } | { type: 'recapture' } | { type: 'quality'; preset: QualityPreset; priority: QualityPriority } | { type: 'display'; id: string }) => void
       ): (() => void) => on(REMOTE_IPC.engineCommand, listener)
     }
+  },
+
+  /** Remote Terminal — see electron/main/terminal. Pairing and phone management only; no terminal I/O crosses this bridge. */
+  terminal: {
+    getStatus: (): Promise<Result<TerminalStatus>> => ipcRenderer.invoke(TERMINAL_IPC.getStatus),
+    setEnabled: (enabled: boolean): Promise<Result<TerminalStatus>> => ipcRenderer.invoke(TERMINAL_IPC.setEnabled, enabled),
+    startPairing: (): Promise<Result<TerminalStatus>> => ipcRenderer.invoke(TERMINAL_IPC.startPairing),
+    cancelPairing: (): Promise<Result<TerminalStatus>> => ipcRenderer.invoke(TERMINAL_IPC.cancelPairing),
+    removePhone: (id: string): Promise<Result<TerminalStatus>> => ipcRenderer.invoke(TERMINAL_IPC.removePhone, id),
+    disconnectPhone: (id: string): Promise<Result<TerminalStatus>> => ipcRenderer.invoke(TERMINAL_IPC.disconnectPhone, id),
+    enableAgentRemote: (): Promise<Result<TerminalStatus>> => ipcRenderer.invoke(TERMINAL_IPC.enableAgentRemote),
+    onStatus: (listener: (status: TerminalStatus) => void): (() => void) => on(TERMINAL_IPC.status, listener)
   },
 
   /** VPS Manager — see electron/main/vps. Fixed operations only: no commands, paths or scripts cross this bridge. */

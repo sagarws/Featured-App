@@ -20,7 +20,7 @@ import { logger } from '../logger'
 import { screenPermission } from '../recorder/capture'
 import { getWindow } from '../window'
 import { DEFAULT_KDF, kdfParamsAcceptable, legacyDeviceIdFromPublicKey, passwordVerifier } from './core/crypto'
-import { RemoteError, runClientHandshake, runHostHandshake, type HostInfo, type HostPolicy, type PeerInfo, type UnattendedSecret } from './core/handshake'
+import { RemoteError, runClientHandshake, runHostHandshake, type HostInfo, type HostPolicy, type PeerInfo, type TerminalLink, type UnattendedSecret } from './core/handshake'
 import { AuthLimiter, WindowCounter } from './core/limiter'
 import { onRelayIce, RelayHost } from './core/relayClient'
 import type { RemoteContext } from './context'
@@ -228,7 +228,8 @@ const updateHostBar = (): void => {
 const unattendedSecret = (): UnattendedSecret | null => {
   const s = settings()
   const record = store.getUnattended()
-  if (!s.unattendedEnabled || !record || !kdfParamsAcceptable(record.params)) return null
+  // Remote Desktop off: the relay may still be up for Remote Terminal, so this must refuse on its own.
+  if (!s.enabled || !s.unattendedEnabled || !record || !kdfParamsAcceptable(record.params)) return null
   return {
     salt: Buffer.from(record.salt, 'base64'),
     params: record.params,
@@ -319,7 +320,7 @@ const policy: HostPolicy = {
   },
   resume: (sessionId, peer, check, channel) => {
     const host = hostSessions.get(sessionId)
-    if (!host || host.state !== 'reconnecting' || host.peer.id !== peer.id || !check(host.resumeToken)) return 'no-session'
+    if (!settings().enabled || !host || host.state !== 'reconnecting' || host.peer.id !== peer.id || !check(host.resumeToken)) return 'no-session'
     if (store.isBlocked(peer.id)) return 'blocked'
     return {
       sessionId: host.id,
@@ -330,7 +331,42 @@ const policy: HostPolicy = {
       onSent: () => host.resume(channel)
     }
   },
-  audit: (event, peer, detail) => history({ direction: 'incoming', event, peerId: peer.id, peerName: peer.name, address: peer.address, detail })
+  audit: (event, peer, detail) => history({ direction: 'incoming', event, peerId: peer.id, peerName: peer.name, address: peer.address, detail }),
+  terminal: link => {
+    if (!terminalHandler) return void link.channel.closeAfter({ t: 'denied', code: 'terminal-off', message: 'Remote Terminal is not available on that computer.' })
+    return terminalHandler(link)
+  }
+}
+
+// ── Remote Terminal (electron/main/terminal): phones reach this computer through the same relay ──
+
+let terminalHandler: ((link: TerminalLink) => Promise<void> | void) | null = null
+let terminalWanted = false
+
+/**
+ * Remote Terminal asks for the relay connection (phones only come through
+ * the relay) and handles connections whose purpose is 'terminal'. With Remote
+ * Desktop off, the relay then stays up for phones only: desktop requests are
+ * refused (attended off, no unattended secret, no resume).
+ */
+export const setTerminalAccess = (wanted: boolean, handler: ((link: TerminalLink) => Promise<void> | void) | null): void => {
+  terminalHandler = handler
+  if (terminalWanted === wanted) return
+  terminalWanted = wanted
+  applyNetwork()
+}
+
+/** The relay as Remote Terminal's page shows it. */
+export const relayStatus = (): { address: string; state: ServerStatus['relay']; error: string | null } => ({
+  address: relayAddress,
+  state: serverStatus.relay,
+  error: serverStatus.relayError
+})
+
+/** Called whenever the relay's state changes (Remote Terminal's page). */
+let relayListener: (() => void) | null = null
+export const onRelayStatus = (listener: (() => void) | null): void => {
+  relayListener = listener
 }
 
 const onIncomingSocket = (socket: RelayConn, address: string): void => {
@@ -393,17 +429,19 @@ const applyNetwork = (): void => {
     } else discovery.setAnnounce(s.enabled)
   }
 
-  const wantRelay = s.enabled ? relayInUse() : ''
+  const wantRelay = s.enabled || terminalWanted ? relayInUse() : ''
   if (wantRelay !== relayAddress) {
     relayHost?.stop()
     relayHost = null
     relayAddress = wantRelay
     serverStatus = { ...serverStatus, relay: 'off', relayError: null }
+    relayListener?.()
     if (wantRelay) {
       relayHost = new RelayHost(wantRelay, () => store.localIdentity(), {
         onState: (state, error) => {
           serverStatus = { ...serverStatus, relay: state, relayError: error }
           notify()
+          relayListener?.()
         },
         onIncoming: (socket, from) => onIncomingSocket(socket, from)
       })

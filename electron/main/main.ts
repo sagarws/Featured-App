@@ -22,6 +22,8 @@ import { loadTranscripts, shutdownTranscriber } from './transcriber/service'
 import { registerRemoteIpc } from './remote/ipc'
 import { configureRemoteBeforeReady, startRemoteDesktop, stopRemoteDesktop } from './remote/service'
 import { registerVpsIpc } from './vps/ipc'
+import { registerTerminalIpc } from './terminal/ipc'
+import { startRemoteTerminal, stopRemoteTerminal } from './terminal/service'
 import { initVps } from './vps/manager'
 
 app.setAppUserModelId(APP_ID)
@@ -64,6 +66,8 @@ if (!app.requestSingleInstanceLock()) {
     registerRemoteIpc()
     // VPS Manager: IPC only; the server itself is a system service and outlives the app.
     registerVpsIpc()
+    // Remote Terminal: phones using this computer's terminals (through the Remote Desktop relay).
+    registerTerminalIpc()
 
     const hidden = launchedHidden()
     if (hidden && process.platform === 'darwin') app.dock?.hide()
@@ -89,6 +93,7 @@ if (!app.requestSingleInstanceLock()) {
     startServer()
     startPrinterMonitor()
     startRemoteDesktop()
+    startRemoteTerminal()
     void initVps().catch(error => logger.warn('[vps] start-up check failed', error))
     startUpdateChecks()
 
@@ -113,6 +118,7 @@ if (!app.requestSingleInstanceLock()) {
     stopPrinterMonitor()
     stopUpdateChecks()
     shutdownTranscriber()
+    stopRemoteTerminal()
     stopRemoteDesktop()
     void stopServer()
     destroyTray()

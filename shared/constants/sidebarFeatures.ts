@@ -17,6 +17,7 @@ import defaults from './sidebarFeatures.json'
  *   recorder     Recorder
  *   transcripts  Transcripts
  *   remote       Remote Desktop
+ *   terminal     Remote Terminal (phones using this computer's terminals)
  *   vps          VPS Manager
  *   settings     Settings
  */

@@ -1,13 +1,13 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { Box, ButtonBase, Stack, Typography } from '@mui/material'
-import { ConnectedTvOutlined, CropFree, DnsOutlined, FiberSmartRecordOutlined, FolderSharedOutlined, SubtitlesOutlined } from '@mui/icons-material'
+import { ConnectedTvOutlined, CropFree, DnsOutlined, FiberSmartRecordOutlined, FolderSharedOutlined, PhonelinkOutlined, SubtitlesOutlined } from '@mui/icons-material'
 import type { AgentState } from '@shared/types/agent'
 import type { FeatureAccess } from '@shared/constants/sidebarFeatures'
 import FeatureAccessDialog from './FeatureAccessDialog'
 import { SIDEBAR } from '../theme/brand'
 import logo from '../assets/app-icon.png'
 
-export type Page = 'home' | 'screenshots' | 'fileshare' | 'recorder' | 'transcripts' | 'remote' | 'vps' | 'settings'
+export type Page = 'home' | 'screenshots' | 'fileshare' | 'recorder' | 'transcripts' | 'remote' | 'terminal' | 'vps' | 'settings'
 
 // A Tabler class from styles/icons.css, or a component for icons not in that set.
 export const ALL_NAV: { id: Page; label: string; icon: string | ReactNode }[] = [
@@ -17,6 +17,7 @@ export const ALL_NAV: { id: Page; label: string; icon: string | ReactNode }[] = 
   { id: 'recorder', label: 'Recorder', icon: <FiberSmartRecordOutlined sx={{ fontSize: 20 }} /> },
   { id: 'transcripts', label: 'Transcripts', icon: <SubtitlesOutlined sx={{ fontSize: 20 }} /> },
   { id: 'remote', label: 'Remote Desktop', icon: <ConnectedTvOutlined sx={{ fontSize: 20 }} /> },
+  { id: 'terminal', label: 'Remote Terminal', icon: <PhonelinkOutlined sx={{ fontSize: 20 }} /> },
   { id: 'vps', label: 'VPS Manager', icon: <DnsOutlined sx={{ fontSize: 20 }} /> },
   { id: 'settings', label: 'Settings', icon: 'tabler-settings' }
 ]

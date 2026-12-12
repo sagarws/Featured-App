@@ -196,8 +196,23 @@ export interface NewSession {
   minutes: SessionMinutes
 }
 
+/** A phone that finished the key exchange and asked for Remote Terminal (purpose 'terminal'). */
+export interface TerminalLink {
+  channel: Channel
+  peer: PeerInfo
+  /** The client's (encrypted) auth message: method 'pair' or 'device'. */
+  auth: WireMessage
+  transcript: Buffer
+}
+
 export interface HostPolicy {
   identity: () => LocalIdentity
+  /**
+   * Remote Terminal (electron/main/terminal). Absent = such connections are
+   * refused. It answers on the channel itself and never shares the desktop
+   * session paths (no screen, no input).
+   */
+  terminal?: (link: TerminalLink) => Promise<void> | void
   attended: () => boolean
   unattended: () => UnattendedSecret | null
   /**
@@ -273,6 +288,11 @@ export const runHostHandshake = async (socket: Duplex, address: string, policy: 
     const sig = b64(msg['sig'])
     if (!sig || !verifyTranscript(peer.publicKey, transcript, sig)) {
       throw new RemoteError('identity', 'The other computer could not prove its identity.')
+    }
+
+    if (purpose === 'terminal') {
+      if (!policy.terminal) return deny(channel, 'not-accepting')
+      return await policy.terminal({ channel, peer, auth: msg, transcript })
     }
 
     if (policy.isBlocked(peer.id)) {
