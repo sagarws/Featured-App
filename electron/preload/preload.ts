@@ -343,6 +343,7 @@ const api = {
     removePhone: (id: string): Promise<Result<TerminalStatus>> => ipcRenderer.invoke(TERMINAL_IPC.removePhone, id),
     disconnectPhone: (id: string): Promise<Result<TerminalStatus>> => ipcRenderer.invoke(TERMINAL_IPC.disconnectPhone, id),
     enableAgentRemote: (): Promise<Result<TerminalStatus>> => ipcRenderer.invoke(TERMINAL_IPC.enableAgentRemote),
+    installAgent: (): Promise<Result<TerminalStatus>> => ipcRenderer.invoke(TERMINAL_IPC.installAgent),
     onStatus: (listener: (status: TerminalStatus) => void): (() => void) => on(TERMINAL_IPC.status, listener)
   },
 

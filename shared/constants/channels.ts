@@ -281,6 +281,8 @@ export const TERMINAL_IPC = {
   removePhone: 'terminal:remove-phone',
   disconnectPhone: 'terminal:disconnect-phone',
   enableAgentRemote: 'terminal:enable-agent-remote',
+  /** Install + start the terminal agent built into this app (no-op when one runs). */
+  installAgent: 'terminal:install-agent',
   /** Push: TerminalStatus. */
   status: 'terminal:status'
 } as const

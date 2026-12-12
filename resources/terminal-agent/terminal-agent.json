@@ -1,0 +1,11 @@
+{
+  "version": "0.1.0+934c79eab6e2",
+  "agentVersion": "0.1.0",
+  "sha256": "934c79eab6e27d01749ca6371bcc2aa7dfe87d229092d7ba77dfe5c179289ca2",
+  "size": 588392,
+  "files": 33,
+  "platforms": [
+    "darwin-arm64",
+    "darwin-x64"
+  ]
+}

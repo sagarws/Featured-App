@@ -98,6 +98,10 @@ mac:
   extraResources:
     - from: resources/native/mac
       to: native
+    # Remote Terminal: the terminal agent, zipped (scripts/build-terminal-agent.mjs).
+    # Installed and started on "Allow phones" (electron/main/terminal/installer.ts).
+    - from: resources/terminal-agent
+      to: terminal-agent
   target:
     - target: dmg
       arch:
@@ -107,7 +111,8 @@ mac:
   hardenedRuntime: true
   gatekeeperAssess: false
   entitlements: build/entitlements.mac.plist
-  entitlementsInherit: build/entitlements.mac.plist
+  # Helpers also may load ad-hoc signed node-pty (the built-in terminal agent).
+  entitlementsInherit: build/entitlements.mac.inherit.plist
   # A menu-bar agent: no Dock icon until the window is opened.
   extendInfo:
     LSUIElement: true

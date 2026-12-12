@@ -72,7 +72,7 @@ const RemoteTerminalPage = () => {
     )
   }
 
-  const { agent, relay } = status
+  const { agent, relay, install } = status
   const connected = new Set(status.connections.map(c => c.phoneId))
 
   const openPairing = async () => {
@@ -94,11 +94,30 @@ const RemoteTerminalPage = () => {
         </Typography>
       </Box>
 
-      {agent.state !== 'online' && (
-        <Alert severity='warning'>
-          <b>The Remote Terminal agent is {agent.state === 'missing' ? 'not installed' : 'not running'}.</b> It owns the terminals (the same ones as “Remote Terminal: New Shared Terminal” in Antigravity / VS Code). Open
-          the IDE with the extension installed, or run <code>npm run agent -- start</code> in the remote-terminal folder.
-          {agent.message ? <Box sx={{ mt: 0.5, fontSize: 12.5, opacity: 0.8 }}>{agent.message}</Box> : null}
+      {agent.state !== 'online' && (install.state === 'installing' || install.state === 'starting') && (
+        <Alert severity='info' icon={<CircularProgress size={18} />}>
+          {install.state === 'installing' ? 'Installing the terminal agent on this computer…' : 'Starting the terminal agent…'}
+        </Alert>
+      )}
+
+      {agent.state !== 'online' && install.state !== 'installing' && install.state !== 'starting' && (
+        <Alert
+          severity={install.state === 'error' ? 'error' : 'warning'}
+          action={
+            status.enabled && install.bundledVersion ? (
+              <Button color='inherit' size='small' onClick={() => void run(api.installAgent())}>
+                {install.state === 'error' ? 'Try again' : 'Install & start'}
+              </Button>
+            ) : undefined
+          }
+        >
+          <b>The Remote Terminal agent is {agent.state === 'missing' ? 'not installed' : 'not running'}.</b>{' '}
+          {status.enabled
+            ? install.bundledVersion
+              ? 'Featured App installs and starts it for you: nothing else is needed on this computer.'
+              : 'Open the IDE with the Remote Terminal extension, or run npm run agent -- start in the remote-terminal folder.'
+            : 'Turn on “Allow phones”: Featured App then installs and starts it on this computer.'}
+          {install.message ? <Box sx={{ mt: 0.5, fontSize: 12.5, opacity: 0.85 }}>{install.message}</Box> : agent.message && status.enabled && !install.bundledVersion ? <Box sx={{ mt: 0.5, fontSize: 12.5, opacity: 0.8 }}>{agent.message}</Box> : null}
         </Alert>
       )}
 

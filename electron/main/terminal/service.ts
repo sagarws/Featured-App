@@ -9,6 +9,7 @@ import * as remoteStore from '../remote/store'
 import { getWindow } from '../window'
 import { AgentMonitor, readAgentEndpoint } from './agent'
 import { TerminalHost } from './host'
+import { AgentInstaller } from './installer'
 import { pairingQrPayload } from './protocol'
 import * as store from './store'
 
@@ -23,6 +24,21 @@ let qr: { code: string; dataUrl: string } | null = null
 let pushTimer: NodeJS.Timeout | null = null
 
 const monitor = new AgentMonitor(() => notify())
+const installer = new AgentInstaller(install => {
+  if (install.state === 'running') monitor.refresh()
+  notify()
+})
+
+/** No agent running yet: install the built-in one and start it (no-op when one answers). */
+const ensureAgent = (): void => {
+  void installer.ensure().then(
+    s => {
+      if (s.state === 'error') logger.warn(`[terminal] agent: ${s.message ?? 'failed'}`)
+      else if (s.state === 'running' && s.managed) logger.info('[terminal] built-in agent running')
+    },
+    error => logger.warn(`[terminal] agent install failed: ${String(error)}`)
+  )
+}
 
 const host = new TerminalHost({
   enabled: () => active(),
@@ -48,6 +64,7 @@ export const status = (): TerminalStatus => {
     fingerprint: identity.fingerprint,
     relay: relayStatus(),
     agent: monitor.status,
+    install: installer.status,
     phones: store.pairedPhones(),
     connections: host.connections(),
     pairing: pairing && qr?.code === pairing.code ? { ...pairing, qr: qr.dataUrl } : null
@@ -68,8 +85,10 @@ const notify = (): void => {
 export const applyTerminalAccess = (): void => {
   const on = active()
   setTerminalAccess(on, on ? host.handle : null)
-  if (on) monitor.start()
-  else {
+  if (on) {
+    monitor.start()
+    ensureAgent()
+  } else {
     monitor.stop()
     host.cancelPairing()
     host.disconnectAll('turned-off')
@@ -121,6 +140,14 @@ export const enableAgentRemote = (): TerminalStatus => {
 }
 
 export const refreshAgent = (): void => monitor.refresh()
+
+/** "Install & start" on the page: the built-in agent, when none is running. */
+export const installAgent = async (): Promise<TerminalStatus> => {
+  if (!active()) throw new Error('Turn on phone access first.')
+  await installer.ensure()
+  monitor.refresh()
+  return status()
+}
 
 export const startRemoteTerminal = (): void => {
   onRelayStatus(() => notify())

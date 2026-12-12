@@ -25,14 +25,14 @@ export default tseslint.config(
   },
 
   {
-    files: ['electron/main/**/*.ts', 'electron/preload/**/*.ts', 'shared/**/*.ts', 'tests/**/*.ts', 'scripts/**/*.cjs', '*.ts'],
+    files: ['electron/main/**/*.ts', 'electron/preload/**/*.ts', 'shared/**/*.ts', 'tests/**/*.ts', 'scripts/**/*.{cjs,mjs}', '*.ts'],
     languageOptions: { globals: globals.node }
   },
 
-  // Build scripts are standalone CommonJS CLIs: require() and console are the
-  // right idioms there.
+  // Build scripts are standalone CLIs: require() and console are the right
+  // idioms there.
   {
-    files: ['scripts/**/*.cjs'],
+    files: ['scripts/**/*.{cjs,mjs}'],
     rules: { '@typescript-eslint/no-require-imports': 'off', 'no-console': 'off' }
   },
 

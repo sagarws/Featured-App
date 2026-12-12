@@ -44,4 +44,5 @@ export const registerTerminalIpc = (): void => {
   handle(TERMINAL_IPC.removePhone, (id: unknown) => service.removePhone(phoneId(id)))
   handle(TERMINAL_IPC.disconnectPhone, (id: unknown) => service.disconnectPhone(phoneId(id)))
   handle(TERMINAL_IPC.enableAgentRemote, () => service.enableAgentRemote())
+  handle(TERMINAL_IPC.installAgent, () => service.installAgent())
 }

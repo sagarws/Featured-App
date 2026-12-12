@@ -58,11 +58,27 @@ Each phone gets its own admin WebSocket to the agent. `electron/main/terminal/pr
 - Slow phones (8 MB unsent) are disconnected (`slow`); idle links close after 45 s
   without traffic (the phone pings every 10 s).
 
-## 4. Images from the phone
+## 4. Built-in terminal agent (no manual install)
+
+Featured App carries the agent as a zip: `resources/terminal-agent/terminal-agent.zip` + `terminal-agent.json` (version, SHA-256, platforms). When **Allow phones** is on and no agent answers on its port, `electron/main/terminal/installer.ts`:
+
+1. checks the zip against the SHA-256 in `terminal-agent.json` (refused if it differs);
+2. unpacks it into `<userData>/terminal-agent/<version>/` (once per version; `zip.ts` refuses symlinks, absolute paths and `..`, and checks every CRC);
+3. writes `<userData>/terminal-agent/bin/node`, a wrapper that runs this app's own Node (`ELECTRON_RUN_AS_NODE=1`), used for Claude Code's hook and by the IDE extension;
+4. writes `~/.remote-terminal/install.json` (0600) so the IDE extension starts the same agent, unless it already points at another install that exists;
+5. starts the agent detached with Electron's Node, so its terminals keep running when Featured App quits. Data stays in `~/.remote-terminal`; the agent binds 127.0.0.1 only, as always.
+
+The target computer needs **no Node, npm, git or IDE extension**. An agent that is already running (started by the IDE or by hand) is used as it is. The page shows *Installing…* / *Starting…*, and **Install & start** / **Try again** when needed.
+
+- Signed Mac builds run the agent in `<App> Helper (Plugin)`: helpers get `build/entitlements.mac.inherit.plist` (adds `disable-library-validation`) so they can load node-pty's ad-hoc signed `pty.node`; the app binary keeps library validation.
+- The zip has macOS builds of node-pty (arm64 + x64). Windows/Linux show "not supported" and need the agent from the remote-terminal repo.
+- Rebuild the zip after changing the agent: `npm run build` in `remote-terminal`, then `npm run terminal-agent` here (`RT_REPO=<path>` if the repo is not next to this one). Same input gives the same zip.
+
+## 5. Images from the phone
 
 A phone can paste an image into a prompt: `{t:'upload', id, seq, total, size, mime}` + binary chunk (≤ 1 MB each, ≤ 10 MB total, one upload at a time, 60 s idle limit). `electron/main/terminal/uploads.ts` accepts only real PNG / JPEG / GIF / WebP (checked by their bytes, whatever `mime` says), writes `<tmp>/featured-terminal-uploads/phone-<time>-<random>.<ext>` (folder 0700, file 0600, never overwritten), deletes files older than a day, and answers `{t:'uploaded', id, path}` or `{t:'upload-failed', id, code, message}`. The phone puts the path in its input box; Claude Code reads the image from there.
 
-## 5. Files
+## 6. Files
 
 | Path | What |
 |---|---|
@@ -72,16 +88,18 @@ A phone can paste an image into a prompt: `{t:'upload', id, seq, total, size, mi
 | `electron/main/terminal/host.ts` | pairing, auth, limits, connections |
 | `electron/main/terminal/store.ts` | paired phones |
 | `electron/main/terminal/uploads.ts` | images pasted on a phone (`tests/terminalUploads.test.ts`) |
+| `electron/main/terminal/installer.ts`, `zip.ts` | install + start the built-in agent (`tests/terminalInstaller.test.ts`) |
+| `scripts/build-terminal-agent.mjs` | builds `resources/terminal-agent/` from the remote-terminal repo |
 | `electron/main/terminal/service.ts`, `ipc.ts` | wiring, status push, renderer API |
 | `electron/main/remote/service.ts` | `setTerminalAccess`, relay status |
 | `electron/renderer/terminal/` | Remote Terminal page |
 | `tests/terminalHost.test.ts` | 17 tests: real handshake over TCP, fake agent |
 
-## 6. Requirements
+## 7. Requirements
 
-- The `remote-terminal` agent running (open Antigravity with the Remote Terminal
-  extension, or `npm run agent -- start` in that repo). The page shows
-  "Agent offline" otherwise.
+- macOS: nothing; the built-in agent is installed on **Allow phones** (section 4).
+  Other systems: the `remote-terminal` agent running (Antigravity with the
+  extension, or `npm run agent -- start` in that repo).
 - The relay reachable from both sides: Remote Desktop's relay setting, or
   `REMOTE_SERVER.relay` (`shared/constants/remote.ts`) when none is set. The
   QR code tells the phone which relay to use.

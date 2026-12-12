@@ -39,6 +39,19 @@ export interface TerminalAgentStatus {
   dataDir: string
 }
 
+/**
+ * The terminal agent built into this app: installed and started on "Allow
+ * phones" when no agent is running yet.
+ */
+export interface TerminalAgentInstall {
+  state: 'idle' | 'installing' | 'starting' | 'running' | 'error' | 'unavailable'
+  message: string | null
+  /** Version of the agent inside this app, null when it has none. */
+  bundledVersion: string | null
+  /** True when this app started the running agent. */
+  managed: boolean
+}
+
 export interface TerminalPairing {
   /** One-time code, 8 characters; valid until expiresAt, then or after one use gone. */
   code: string
@@ -55,6 +68,7 @@ export interface TerminalStatus {
   fingerprint: string
   relay: { address: string; state: 'off' | 'connecting' | 'online' | 'error'; error: string | null }
   agent: TerminalAgentStatus
+  install: TerminalAgentInstall
   phones: TerminalPhone[]
   connections: TerminalConnection[]
   pairing: TerminalPairing | null
