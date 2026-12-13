@@ -21,3 +21,23 @@ The remote workspace works directly on your own VPS, Mac or Linux machine.
    * git and search via `exec`.
 
 Remote and local projects are listed separately on Home. A local project never uses a server, and a remote project never uses the phone's Linux environment.
+
+## Macs: Claude signed in with the Keychain
+
+An SSH login on a Mac runs outside your desktop session, so the login Keychain is locked and
+Claude Code says "Not logged in". MobileCode avoids this by opening terminals through the
+Remote Terminal agent (127.0.0.1:7420), which runs inside your desktop session:
+
+1. Install the agent once: Featured App → Remote Terminal → Allow phones (or the IDE extension).
+   It writes `~/.remote-terminal/` (admin token, `install.json`).
+2. Keep it running without any app open, with a login item:
+   `~/Library/LaunchAgents/com.featuredapp.terminal-agent.plist` (copy it from the office Mac),
+   then `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.featuredapp.terminal-agent.plist`.
+   It starts the agent at login and after a crash, and waits while another agent (Featured App,
+   the IDE) already uses the port. Log: `~/Library/Logs/featured-terminal-agent.log`.
+   Turn off: `launchctl bootout gui/$(id -u)/com.featuredapp.terminal-agent`.
+3. In MobileCode, Settings → "Use the computer's terminal agent" (on by default). New terminals
+   and Claude sessions on that server go through the agent; reconnect once after installing it.
+
+You must be logged in on the Mac (a locked screen is fine). Otherwise the app falls back to a
+plain SSH terminal.

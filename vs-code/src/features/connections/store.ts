@@ -34,6 +34,8 @@ export interface ConnRuntime {
   home?: string;
   /** Feature probes, filled after connecting. */
   hasTmux?: boolean;
+  /** The Remote Terminal agent is installed for this user (terminals that can use the Mac Keychain). */
+  hasAgent?: boolean;
 }
 
 interface ConnectionsState {

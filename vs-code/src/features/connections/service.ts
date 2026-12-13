@@ -3,6 +3,7 @@ import { describeError, ssh, sshEvents, SshError, toSshError } from '../../servi
 import { dialog } from '../../shared/components/dialogs';
 import { getConnection, secretIds, setRuntime, useConnections, useConnRuntime } from './store';
 import { isLocal } from '../../services/host';
+import { AGENT_PROBE } from '../terminal/agent';
 
 type Listener = (connId: string) => void;
 const connectedListeners = new Set<Listener>();
@@ -76,14 +77,18 @@ async function doConnect(id: string, interactive: boolean, attempt = 0): Promise
     setRuntime(id, { status: 'error', error: describeError(err) });
     throw err;
   }
-  const [home, tmux] = await Promise.all([
+  const [home, tmux, agent] = await Promise.all([
     ssh.realpath(id, '.').catch(() => undefined),
     ssh
       .exec(id, 'command -v tmux >/dev/null 2>&1', { timeoutMs: 10000 })
       .then(r => r.code === 0)
       .catch(() => false),
+    ssh
+      .exec(id, AGENT_PROBE, { timeoutMs: 10000 })
+      .then(r => r.stdout.includes('MC_AGENT_OK'))
+      .catch(() => false),
   ]);
-  setRuntime(id, { status: 'connected', error: undefined, home, hasTmux: tmux });
+  setRuntime(id, { status: 'connected', error: undefined, home, hasTmux: tmux, hasAgent: agent });
   connectedListeners.forEach(l => l(id));
 }
 

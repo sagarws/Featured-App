@@ -24,6 +24,11 @@ export interface Settings {
   excludes: string[];
   /** Use tmux on the server (when installed) so sessions survive disconnects. */
   useTmux: boolean;
+  /**
+   * Open terminals through the computer's Remote Terminal agent when it is installed
+   * (Mac: Claude can use the login Keychain; sessions survive disconnects).
+   */
+  useTerminalAgent: boolean;
   /** Largest file opened in the editor, bytes. */
   maxEditorBytes: number;
   /** Author of commits made in local projects (remote projects use the server's git config). */
@@ -47,6 +52,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showHiddenFiles: false,
   excludes: ['node_modules', '.git', 'build', 'dist', '.next', '.gradle', 'Pods', 'vendor', '__pycache__', '.venv', 'target', 'coverage'],
   useTmux: true,
+  useTerminalAgent: true,
   maxEditorBytes: 2 * 1024 * 1024,
   gitName: '',
   gitEmail: '',

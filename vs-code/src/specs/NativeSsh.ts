@@ -62,6 +62,12 @@ export interface Spec extends TurboModule {
   /** A file, link or empty folder (recursive deletes go through exec). */
   sftpRemove(connId: string, path: string): Promise<void>;
   sftpRealpath(connId: string, path: string): Promise<string>;
+  /**
+   * Phone 127.0.0.1:<port> → server 127.0.0.1:remotePort through this connection (ssh -L).
+   * Reused while alive, closed with the connection. Resolves the phone port.
+   */
+  forwardLocal(connId: string, remotePort: number): Promise<number>;
+  closeForward(connId: string, remotePort: number): Promise<void>;
   /** Copies a remote file into the phone's Download folder. Resolves JSON { name, size }. */
   sftpDownload(connId: string, path: string): Promise<string>;
 

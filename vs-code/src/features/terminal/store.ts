@@ -14,6 +14,13 @@ export interface TermSession {
   cwd: string;
   /** tmux session name on the server when the session is tmux-backed (survives disconnects). */
   tmux?: string;
+  /**
+   * Runs through the server's Remote Terminal agent (terminal/agent.ts): the session
+   * lives on the computer, inside the user's desktop session (Mac Keychain works).
+   */
+  viaAgent?: boolean;
+  /** The agent's session id, once created. */
+  agent?: string;
   status: SessionStatus;
   exitCode?: number;
   error?: string;
@@ -55,10 +62,10 @@ export const useTerminals = create<TerminalState>()(
       name: StorageKeys.terminals,
       storage: createJSONStorage(() => zustandStorage),
       version: 1,
-      // Only tmux-backed sessions can be re-attached after the app restarts.
+      // Only tmux- and agent-backed sessions can be re-attached after the app restarts.
       partialize: st =>
         ({
-          sessions: st.sessions.filter(s => s.tmux).map(s => ({ ...s, status: 'disconnected' as const })),
+          sessions: st.sessions.filter(s => s.tmux || (s.viaAgent && s.agent)).map(s => ({ ...s, status: 'disconnected' as const })),
           activeByProject: st.activeByProject,
         }) as unknown as TerminalState,
     },

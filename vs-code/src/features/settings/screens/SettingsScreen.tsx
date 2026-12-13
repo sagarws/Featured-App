@@ -135,6 +135,12 @@ export function SettingsScreen() {
             if (v !== null) update({ defaultShell: v.trim() });
           }}
         />
+        <ToggleRow
+          label="Use the computer's terminal agent"
+          hint="When the Remote Terminal agent runs on the computer, terminals and Claude open in your desktop session: Claude can use the Mac's Keychain sign-in, and sessions survive disconnects and app restarts."
+          value={st.useTerminalAgent}
+          onChange={v => update({ useTerminalAgent: v })}
+        />
         <ToggleRow label="Keep sessions alive with tmux" hint="When tmux is installed on the server, terminals and Claude sessions survive disconnects and app restarts." value={st.useTmux} onChange={v => update({ useTmux: v })} />
       </View>
 

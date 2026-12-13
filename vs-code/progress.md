@@ -138,6 +138,16 @@ run; Java tool shown as installed from its "command not found" output.
   only key auth with a phone-generated key).
 - ⬜ iOS: the SSH module is Android-only (Kotlin/sshj). The `ios/` folder is template only.
 
+- 🟡 Terminals through the computer's Remote Terminal agent (Settings → "Use the computer's
+  terminal agent", on by default). Remote projects whose server has `~/.remote-terminal/admin.token`
+  open terminals and Claude through the agent (SSH port forward to its 127.0.0.1:7420 WebSocket),
+  so on a Mac Claude uses the login Keychain instead of saying "Not logged in" over SSH; sessions
+  survive disconnects and app restarts. Falls back to a plain SSH terminal when the agent can't be
+  reached. Mac side: login item `~/Library/LaunchAgents/com.featuredapp.terminal-agent.plist`.
+  Verified on the office Mac: a launchd-started agent's terminal reports `claude auth status` →
+  `"loggedIn": true`; the agent accepts the Origin header React Native sends. **Not yet verified
+  on the phone.**
+
 ## Known issues
 - Two Unicode symbols Claude Code uses in its status line (`⏵⏵`) render as boxes in the terminal:
   Android's monospace font lacks those glyphs. Text and colours are otherwise correct.

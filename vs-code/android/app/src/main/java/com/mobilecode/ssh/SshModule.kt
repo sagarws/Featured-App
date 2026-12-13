@@ -17,6 +17,9 @@ import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.ConnectException
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.ServerSocket
 import java.net.NoRouteToHostException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
@@ -35,6 +38,8 @@ import net.schmizz.sshj.SSHClient
 import net.schmizz.sshj.common.Buffer
 import net.schmizz.sshj.common.DisconnectReason
 import net.schmizz.sshj.common.KeyType
+import net.schmizz.sshj.connection.channel.direct.LocalPortForwarder
+import net.schmizz.sshj.connection.channel.direct.Parameters
 import net.schmizz.sshj.connection.channel.direct.Session
 import net.schmizz.sshj.connection.channel.direct.SessionChannel
 import net.schmizz.sshj.sftp.FileMode
@@ -66,8 +71,12 @@ class SshModule(context: ReactApplicationContext) : NativeSshSpec(context) {
   private val conns = ConcurrentHashMap<String, Conn>()
   private val shells = ConcurrentHashMap<String, Shell>()
 
+  private class Forward(val server: ServerSocket, val forwarder: LocalPortForwarder)
+
   private class Conn(val client: SSHClient) {
     var sftp: SFTPClient? = null
+    /** Local port forwards by remote port (phone 127.0.0.1:<random> → server 127.0.0.1:<port>). */
+    val forwards = ConcurrentHashMap<Int, Forward>()
     @Volatile var closing = false
 
     @Synchronized
@@ -390,6 +399,50 @@ class SshModule(context: ReactApplicationContext) : NativeSshSpec(context) {
     }
   }
 
+  // ── port forwarding ──────────────────────────────────────────────────────
+
+  /**
+   * Forwards a phone loopback port to 127.0.0.1:[remotePort] on the server through
+   * this connection (like `ssh -L`). Used to reach the server's own loopback-only
+   * services, such as the Remote Terminal agent. Reuses a live forward for the same
+   * port; closed with the connection. Resolves the phone port.
+   */
+  override fun forwardLocal(connId: String, remotePort: Double, promise: Promise) = run(promise) {
+    val c = conn(connId)
+    val port = remotePort.toInt()
+    if (port !in 1..65535) throw SshError("BAD_OPTIONS", "Invalid port $port")
+    synchronized(c) {
+      c.forwards[port]?.let { f ->
+        if (!f.server.isClosed && f.forwarder.isRunning) return@run f.server.localPort
+        safeClose(f.server)
+        c.forwards.remove(port)
+      }
+      val server = ServerSocket()
+      server.reuseAddress = true
+      server.bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0))
+      val forwarder = c.client.newLocalPortForwarder(
+        Parameters("127.0.0.1", server.localPort, "127.0.0.1", port),
+        server,
+      )
+      val f = Forward(server, forwarder)
+      c.forwards[port] = f
+      Thread({
+        try { forwarder.listen() } catch (_: Exception) {}
+        c.forwards.remove(port, f)
+        safeClose(server)
+      }, "mc-forward-$port").apply { isDaemon = true }.start()
+      server.localPort
+    }
+  }
+
+  override fun closeForward(connId: String, remotePort: Double, promise: Promise) = run(promise) {
+    conns[connId]?.forwards?.remove(remotePort.toInt())?.let { f ->
+      safeClose(f.server)
+      try { f.forwarder.close() } catch (_: Exception) {}
+    }
+    null
+  }
+
   // ── shells ───────────────────────────────────────────────────────────────
 
   override fun shellOpen(
@@ -493,6 +546,8 @@ class SshModule(context: ReactApplicationContext) : NativeSshSpec(context) {
     c.closing = true
     shells.filterValues { it.connId == connId }.keys.forEach { closeShell(it) }
     c.sftp?.let { safeClose(it) }
+    c.forwards.values.forEach { f -> safeClose(f.server); try { f.forwarder.close() } catch (_: Exception) {} }
+    c.forwards.clear()
     safeClose(c.client)
   }
 
