@@ -62,6 +62,8 @@ export interface Spec extends TurboModule {
   /** A file, link or empty folder (recursive deletes go through exec). */
   sftpRemove(connId: string, path: string): Promise<void>;
   sftpRealpath(connId: string, path: string): Promise<string>;
+  /** Copies a remote file into the phone's Download folder. Resolves JSON { name, size }. */
+  sftpDownload(connId: string, path: string): Promise<string>;
 
   /** PTY session; command '' starts the login shell. */
   shellOpen(

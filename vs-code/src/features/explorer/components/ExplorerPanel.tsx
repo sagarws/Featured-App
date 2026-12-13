@@ -1,6 +1,6 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
-import { hostFor } from '../../../services/host';
+import { hostFor, isLocal } from '../../../services/host';
 import { basename, dirname, join, relative } from '../../../services/remote/paths';
 import { describeError, type RemoteEntry } from '../../../services/ssh';
 import { Banner, Button, IconButton } from '../../../shared/components/controls';
@@ -18,6 +18,7 @@ import { useWorkspace } from '../../workspace/store';
 import {
   copyPath,
   deleteEntry,
+  downloadFile,
   isFolder,
   loadDir,
   newFile,
@@ -176,6 +177,7 @@ export function ExplorerPanel({ pid }: { pid: string }) {
           { label: 'Copy', value: 'copy', icon: 'copy' as const },
           { label: 'Cut (move)', value: 'cut', icon: 'arrow-swap' as const },
           ...(clip && clip.pid === pid ? [{ label: `Paste ${basename(clip.path)} into ${basename(dir)}`, value: 'paste', icon: 'clippy' as const }] : []),
+          ...(!r.dir && !isLocal(project?.connectionId) ? [{ label: 'Download to phone', value: 'download', icon: 'cloud-download' as const }] : []),
           { label: 'Copy path', value: 'copyPath', icon: 'link' as const },
           { label: 'Open terminal here', value: 'terminal', icon: 'terminal' as const },
           ...(r.dir ? [{ label: 'Refresh', value: 'refresh', icon: 'refresh' as const }] : []),
@@ -192,6 +194,7 @@ export function ExplorerPanel({ pid }: { pid: string }) {
       }
       if (choice === 'paste') await paste(pid, dir);
       if (choice === 'copyPath') copyPath(r.path);
+      if (choice === 'download') await downloadFile(pid, r.path);
       if (choice === 'terminal') {
         const id = await startTerminal(pid, { cwd: dir });
         if (id) useWorkspace.getState().openSession(id);
@@ -199,7 +202,7 @@ export function ExplorerPanel({ pid }: { pid: string }) {
       if (choice === 'refresh') await loadDir(pid, r.path);
       if (choice === 'delete') await deleteEntry(pid, r.path, r.dir);
     },
-    [pid, root, onPress],
+    [pid, root, onPress, project?.connectionId],
   );
 
   const renderItem = useCallback(

@@ -80,6 +80,9 @@ run; Java tool shown as installed from its "command not found" output.
 - ✅ New file (incl. `lib/util.ts` creating the folder), rename folder, delete folder — each
   checked with `ls` on the server.
 - ✅ Long-press menu (new, rename, copy, cut, copy path, open terminal here, refresh, delete).
+- ⏳ "Download to phone" (remote files only): streams the file over SFTP into the phone's public
+  Download folder (MediaStore on Android 10+, legacy folder + storage permission on 8–9; a taken
+  name becomes "name (1).ext"). Builds; **not yet verified on device**.
 
 ### Editor
 - ✅ Syntax highlighting (TS, JSON, Markdown), multiple tabs, dirty dot, "N unsaved" counter.

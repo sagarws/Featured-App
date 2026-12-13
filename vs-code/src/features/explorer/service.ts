@@ -1,8 +1,9 @@
 import Clipboard from '@react-native-clipboard/clipboard';
-import { placeOf } from '../../services/host';
+import { PermissionsAndroid, Platform } from 'react-native';
+import { isLocal, placeOf } from '../../services/host';
 import { isDirLike, WorkspaceFs } from '../../services/workspace/fs';
 import { basename, dirname, isInside, join, relative, resolveInside, validateName } from '../../services/remote/paths';
-import { describeError, type RemoteEntry } from '../../services/ssh';
+import { describeError, ssh, type RemoteEntry } from '../../services/ssh';
 import { dialog, toast } from '../../shared/components/dialogs';
 import { onPathDeleted, onPathRenamed, openFile } from '../editor/service';
 import { getProject } from '../projects/store';
@@ -153,6 +154,44 @@ export async function paste(pid: string, intoDir: string): Promise<void> {
   } catch (e) {
     toast(describeError(e), 'error');
   }
+}
+
+const downloading = new Set<string>();
+
+/** Copies a remote file into the phone's Download folder (streamed natively, any size). */
+export async function downloadFile(pid: string, path: string): Promise<void> {
+  const p = getProject(pid);
+  if (!p || isLocal(p.connectionId)) return;
+  if (!isInside(p.root, path)) return;
+  const key = `${pid}:${path}`;
+  if (downloading.has(key)) return toast(`${basename(path)} is already downloading`);
+  // Android 8–9 need the storage permission; 10+ write through MediaStore without one.
+  if (Platform.OS === 'android' && (Platform.Version as number) < 29) {
+    const r = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.WRITE_EXTERNAL_STORAGE);
+    if (r !== PermissionsAndroid.RESULTS.GRANTED) return toast('Storage permission is needed to save to Downloads', 'error');
+  }
+  downloading.add(key);
+  toast(`Downloading ${basename(path)}…`);
+  try {
+    const { name, size } = await ssh.download(p.connectionId, path);
+    toast(`Saved to Downloads: ${name} (${formatSize(size)})`, 'success');
+  } catch (e) {
+    toast(`Download failed: ${describeError(e)}`, 'error');
+  } finally {
+    downloading.delete(key);
+  }
+}
+
+function formatSize(n: number): string {
+  if (n < 1024) return `${n} B`;
+  const units = ['KB', 'MB', 'GB'];
+  let v = n / 1024;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v < 10 ? v.toFixed(1) : Math.round(v)} ${units[i]}`;
 }
 
 export function copyPath(path: string) {

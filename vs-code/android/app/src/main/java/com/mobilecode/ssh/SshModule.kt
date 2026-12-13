@@ -1,5 +1,9 @@
 package com.mobilecode.ssh
 
+import android.content.ContentValues
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import com.facebook.react.BaseReactPackage
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.NativeModule
@@ -8,6 +12,8 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.module.model.ReactModuleInfo
 import com.facebook.react.module.model.ReactModuleInfoProvider
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.ConnectException
@@ -320,6 +326,68 @@ class SshModule(context: ReactApplicationContext) : NativeSshSpec(context) {
 
   override fun sftpRealpath(connId: String, path: String, promise: Promise) = run(promise) {
     conn(connId).sftp().canonicalize(path)
+  }
+
+  /**
+   * Streams a remote file into the phone's public Download folder (no size cap,
+   * nothing held in memory). Android 10+: MediaStore, no permission; the system
+   * picks "name (1).ext" when the name is taken. Android 8–9: the legacy folder
+   * (JS asks for the storage permission first). Resolves JSON { name, size }.
+   */
+  override fun sftpDownload(connId: String, path: String, promise: Promise) = run(promise) {
+    val sftp = conn(connId).sftp()
+    val attrs = sftp.stat(path)
+    if (attrs.type == FileMode.Type.DIRECTORY) throw SshError("IS_DIRECTORY", "Folders cannot be downloaded, only files")
+    val name = path.trimEnd('/').substringAfterLast('/').ifEmpty { "download" }
+    val copy = { out: OutputStream ->
+      sftp.open(path, EnumSet.of(OpenMode.READ)).use { file ->
+        val buf = ByteArray(64 * 1024)
+        var offset = 0L
+        while (true) {
+          val n = file.read(offset, buf, 0, buf.size)
+          if (n <= 0) break
+          out.write(buf, 0, n)
+          offset += n
+        }
+        offset
+      }
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      val resolver = reactApplicationContext.contentResolver
+      val values = ContentValues().apply {
+        put(MediaStore.Downloads.DISPLAY_NAME, name)
+        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+        put(MediaStore.Downloads.IS_PENDING, 1)
+      }
+      val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+        ?: throw SshError("FAILED", "Could not create the file in Downloads")
+      try {
+        val size = (resolver.openOutputStream(uri) ?: throw SshError("FAILED", "Could not open the file in Downloads")).use(copy)
+        resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+        var saved = name
+        resolver.query(uri, arrayOf(MediaStore.Downloads.DISPLAY_NAME), null, null, null)?.use {
+          if (it.moveToFirst()) saved = it.getString(0) ?: name
+        }
+        JSONObject().put("name", saved).put("size", size).toString()
+      } catch (e: Throwable) {
+        try { resolver.delete(uri, null, null) } catch (_: Exception) {}
+        throw e
+      }
+    } else {
+      @Suppress("DEPRECATION")
+      val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).apply { mkdirs() }
+      val dot = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
+      var target = File(dir, name)
+      var i = 1
+      while (target.exists()) target = File(dir, "${name.substring(0, dot)} (${i++})${name.substring(dot)}")
+      try {
+        val size = FileOutputStream(target).use(copy)
+        JSONObject().put("name", target.name).put("size", size).toString()
+      } catch (e: Throwable) {
+        target.delete()
+        throw e
+      }
+    }
   }
 
   // ── shells ───────────────────────────────────────────────────────────────

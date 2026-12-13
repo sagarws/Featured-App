@@ -104,6 +104,8 @@ export const ssh = {
   rename: (connId: string, from: string, to: string) => call(m => m.sftpRename(connId, from, to)),
   remove: (connId: string, path: string) => call(m => m.sftpRemove(connId, path)),
   realpath: (connId: string, path: string) => call(m => m.sftpRealpath(connId, path)),
+  download: async (connId: string, path: string) =>
+    json<{ name: string; size: number }>(await call(m => m.sftpDownload(connId, path))),
 
   shellOpen: (connId: string, shellId: string, cols: number, rows: number, command = '') =>
     call(m => m.shellOpen(connId, shellId, cols, rows, command)),
