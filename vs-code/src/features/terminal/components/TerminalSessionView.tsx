@@ -40,6 +40,21 @@ export function TerminalSessionView({ sessionId, visible }: { sessionId: string;
     if (isReady) view.current?.resize(drawCols, drawRows);
   }, [isReady, drawCols, drawRows]);
 
+  // Another screen holds the size only if the difference lasts: every layout change here
+  // (keyboard opening on a tap, the key bar) differs for a moment until the computer applies
+  // the new size, and showing the bar then made the terminal blink.
+  const mismatch =
+    !!session?.viaAgent && session.status === 'running' && !!session.ptyCols && (session.ptyCols !== session.cols || session.ptyRows !== session.rows);
+  const [sizedElsewhere, setSizedElsewhere] = useState(false);
+  useEffect(() => {
+    if (!mismatch) {
+      setSizedElsewhere(false);
+      return;
+    }
+    const timer = setTimeout(() => setSizedElsewhere(true), 2000);
+    return () => clearTimeout(timer);
+  }, [mismatch, session?.ptyCols, session?.ptyRows, session?.cols, session?.rows]);
+
   // A disconnected agent terminal on screen reconnects by itself (at most every 10 s).
   const lastAutoReconnect = useRef(0);
   useEffect(() => {
@@ -48,6 +63,22 @@ export function TerminalSessionView({ sessionId, visible }: { sessionId: string;
     lastAutoReconnect.current = Date.now();
     void reconnectSession(sessionId, true);
   }, [visible, session?.status, session?.viaAgent, sessionId]);
+
+  // Nothing at all from the server several seconds after starting: its shell startup files
+  // are probably waiting on something. Say so instead of showing a blank screen.
+  const [silent, setSilent] = useState(false);
+  useEffect(() => {
+    if (session?.status !== 'running' || termOutput.get(sessionId)) {
+      setSilent(false);
+      return;
+    }
+    const timer = setTimeout(() => setSilent(!termOutput.get(sessionId)), 6000);
+    const off = termOutput.subscribe(sessionId, () => setSilent(false));
+    return () => {
+      clearTimeout(timer);
+      off();
+    };
+  }, [session?.status, sessionId]);
 
   // Claude started in a plain terminal: offer the message box once (unless toggled by hand).
   useEffect(() => {
@@ -151,10 +182,17 @@ export function TerminalSessionView({ sessionId, visible }: { sessionId: string;
       : session.status === 'exited'
       ? { kind: 'info' as const, text: `Session ended${session.exitCode !== undefined && session.exitCode >= 0 ? ` (exit ${session.exitCode})` : ''}.`, action: 'Restart' }
       : null;
-  const sizedElsewhere = !!session.viaAgent && session.status === 'running' && !!session.ptyCols && (session.ptyCols !== session.cols || session.ptyRows !== session.rows);
 
   return (
     <View style={s.flex}>
+      {silent && !banner ? (
+        <View style={s.sizeBar}>
+          <Text style={s.sizeText} numberOfLines={3}>
+            No prompt yet. The server's shell startup (~/.zshrc, ~/.zprofile…) may be stuck, and typing waits until it finishes.
+          </Text>
+          <Button title="Send Ctrl+C" compact variant="secondary" onPress={() => send('\x03')} />
+        </View>
+      ) : null}
       {sizedElsewhere && !banner ? (
         <View style={s.sizeBar}>
           <Text style={s.sizeText} numberOfLines={2}>

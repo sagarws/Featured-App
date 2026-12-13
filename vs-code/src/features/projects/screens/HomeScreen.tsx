@@ -10,6 +10,8 @@ import { describeError } from '../../../services/ssh';
 import { Button, IconButton, SectionHeader } from '../../../shared/components/controls';
 import { dialog, toast } from '../../../shared/components/dialogs';
 import { Icon } from '../../../shared/components/Icon';
+import { useActiveWork, activitySummary } from '../../workspace/activeWork';
+import { useTerminals } from '../../terminal/store';
 import { StatusDot } from '../../../shared/components/StatusDot';
 import { font, radius, spacing, touch, useStyles, useTheme, type Theme } from '../../../theme';
 import { connect, deleteConnection, disconnect, ensureConnected, testConnection } from '../../connections/service';
@@ -29,6 +31,8 @@ export function HomeScreen({ navigation }: ScreenProps<'Home'>) {
     checkRuntimeStatus().catch(() => undefined);
     return onRuntimeStatus(setLinux);
   }, []);
+  const activeIds = useActiveWork(st => st.ids);
+  const termSessions = useTerminals(st => st.sessions);
   const sorted = useMemo(() => [...projects].sort((a, b) => b.lastOpenedAt - a.lastOpenedAt), [projects]);
 
   useLayoutEffect(() => {
@@ -201,6 +205,32 @@ export function HomeScreen({ navigation }: ScreenProps<'Home'>) {
   return (
     <View style={s.screen}>
       <ScrollView contentContainerStyle={[s.content, { paddingBottom: insets.bottom + 96 }]}>
+        {activeIds.some(id => projects.some(p => p.id === id)) ? (
+          <>
+            <SectionHeader title="Active work · keeps running" />
+            {activeIds.map(id => {
+              const p = projects.find(x => x.id === id);
+              if (!p) return null;
+              const where = isLocal(p.connectionId) ? 'This phone' : connections.find(x => x.id === p.connectionId)?.name ?? 'Missing connection';
+              return (
+                <Pressable
+                  key={`active-${id}`}
+                  style={({ pressed }) => [s.card, s.activeCard, pressed && s.pressed]}
+                  onPress={() => openProject(p)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Open active project ${p.name}`}>
+                  <Icon name="pulse" size={22} color={c.accent} />
+                  <View style={s.cardBody}>
+                    <Text style={s.cardTitle} numberOfLines={1}>{p.name}</Text>
+                    <Text style={s.cardSub} numberOfLines={1}>{`${where} · ${activitySummary(termSessions, id)}`}</Text>
+                  </View>
+                  {isLocal(p.connectionId) ? null : <StatusDot status={runtime[p.connectionId]?.status ?? 'idle'} />}
+                  <IconButton icon="close" label={`Remove ${p.name} from Active work (terminals keep running)`} onPress={() => useActiveWork.getState().remove(id)} />
+                </Pressable>
+              );
+            })}
+          </>
+        ) : null}
         <View style={s.mode}>
           <View style={s.modeHead}>
             <Icon name="device-mobile" size={22} color={c.accent} />
@@ -275,6 +305,7 @@ const makeStyles = ({ c }: Theme) =>
       marginBottom: spacing.sm,
     },
     pressed: { opacity: 0.7 },
+    activeCard: { borderWidth: 1, borderColor: c.accent },
     cardBody: { flex: 1, paddingVertical: spacing.sm },
     cardTitle: { color: c.text, fontSize: font.md, fontWeight: '600' },
     cardSub: { color: c.textMuted, fontSize: font.sm, marginTop: 2 },

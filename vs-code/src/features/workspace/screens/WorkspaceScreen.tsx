@@ -22,6 +22,8 @@ import { SearchPanel } from '../../search/components/SearchPanel';
 import { TerminalPanel } from '../../terminal/components/TerminalPanel';
 import { useTerminals } from '../../terminal/store';
 import { useWorkspace, type WorkspaceView } from '../store';
+import { activitySummary, useActiveWork } from '../activeWork';
+import { StackActions } from '@react-navigation/native';
 import { plural } from '../../../shared/utils/plural';
 
 const NAV: { view: WorkspaceView; icon: IconName; label: string }[] = [
@@ -58,13 +60,52 @@ export function WorkspaceScreen({ navigation, route }: ScreenProps<'Workspace'>)
   const lastSide = useRef<WorkspaceView>('explorer');
   if (SIDE.includes(view)) lastSide.current = view;
 
-  // Connect on open; new project resets the workspace views.
+  const activeIds = useActiveWork(st => st.ids);
+  const isActive = activeIds.includes(pid);
+  const otherActive = activeIds.filter(id => id !== pid && useProjects.getState().projects.some(p => p.id === id));
+
+  // Connect on open; a new project resets the views, then reopens the one it was left on
+  // (a Claude chat in the terminal stays in front when switching back).
   useEffect(() => {
     useWorkspace.getState().reset();
+    const last = useActiveWork.getState().lastView[pid];
+    if (last && last !== 'explorer') useWorkspace.getState().setView(last);
     useProjects.getState().open(pid);
     if (project) connect(project.connectionId).catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pid]);
+
+  useEffect(() => {
+    useActiveWork.getState().setLastView(pid, view);
+  }, [pid, view]);
+
+  /** Active work list: jump to another project kept active (its terminals never stopped). */
+  const switcher = useCallback(async () => {
+    const projects = useProjects.getState().projects;
+    const conns = useConnections.getState().connections;
+    const sessions = useTerminals.getState().sessions;
+    const ids = useActiveWork.getState().ids.filter(id => projects.some(p => p.id === id));
+    const choice = await dialog.sheet({
+      title: 'Active work — terminals keep running while you switch',
+      actions: [
+        ...ids.map(id => {
+          const p = projects.find(x => x.id === id)!;
+          const where = conns.find(x => x.id === p.connectionId)?.name ?? (p.connectionId === 'local' ? 'This phone' : '');
+          return {
+            label: `${p.name}${id === pid ? ' (here)' : ''}`,
+            value: id,
+            icon: (id === pid ? 'circle-filled' : 'root-folder') as IconName,
+            hint: `${where} · ${activitySummary(sessions, id)}`,
+          };
+        }),
+        { label: 'Open another project…', value: '__home', icon: 'add' as IconName, hint: 'Keeps this one active' },
+      ],
+    });
+    if (!choice || choice === pid) return;
+    useActiveWork.getState().add(pid);
+    if (choice === '__home') navigation.popTo('Home');
+    else navigation.dispatch(StackActions.replace('Workspace', { projectId: choice }));
+  }, [pid, navigation]);
 
   // Auto-save on focus change: leaving a view or the app.
   const prevView = useRef(view);
@@ -124,6 +165,13 @@ export function WorkspaceScreen({ navigation, route }: ScreenProps<'Workspace'>)
     const choice = await dialog.sheet({
       title: `${project.name} — ${connection?.name ?? ''}`,
       actions: [
+        isActive
+          ? { label: 'Open another project (this stays active)', value: 'keep', icon: 'add', hint: 'Claude and terminals here keep running' }
+          : { label: 'Keep active & open another', value: 'keep', icon: 'pinned', hint: 'Adds this to Active work; Claude and terminals keep running' },
+        ...(otherActive.length
+          ? [{ label: `Switch active work… (${otherActive.length + (isActive ? 1 : 0)})`, value: 'switch', icon: 'arrow-swap' as IconName }]
+          : []),
+        ...(isActive ? [{ label: 'Remove from Active work', value: 'unkeep', icon: 'pinned-dirty' as IconName, hint: 'Terminals are not closed' }] : []),
         { label: 'Save all', value: 'saveAll', icon: 'save-all' },
         { label: 'Switch project', value: 'home', icon: 'folder-library' },
         connected ? { label: 'Disconnect', value: 'disconnect', icon: 'debug-disconnect' } : { label: 'Reconnect', value: 'connect', icon: 'plug' },
@@ -131,6 +179,13 @@ export function WorkspaceScreen({ navigation, route }: ScreenProps<'Workspace'>)
       ],
     });
     try {
+      if (choice === 'keep') {
+        useActiveWork.getState().add(pid);
+        toast(`${project.name} stays active: its terminals keep running`, 'success');
+        navigation.popTo('Home');
+      }
+      if (choice === 'switch') await switcher();
+      if (choice === 'unkeep') useActiveWork.getState().remove(pid);
       if (choice === 'saveAll') await saveAll(pid);
       if (choice === 'home') navigation.popTo('Home');
       if (choice === 'disconnect') await disconnect(project.connectionId);
@@ -139,7 +194,7 @@ export function WorkspaceScreen({ navigation, route }: ScreenProps<'Workspace'>)
     } catch (e) {
       toast(describeError(e), 'error');
     }
-  }, [project, conn.status, connection, pid, navigation]);
+  }, [project, conn.status, connection, pid, navigation, isActive, otherActive.length, switcher]);
 
   if (!project) {
     return (
@@ -194,6 +249,12 @@ export function WorkspaceScreen({ navigation, route }: ScreenProps<'Workspace'>)
           <Pressable style={s.unsaved} onPress={() => saveAll(pid)} accessibilityRole="button" accessibilityLabel={`Save ${dirtyCount} unsaved files`}>
             <Icon name="circle-filled" size={10} color={c.warning} />
             <Text style={s.unsavedText}>{dirtyCount} unsaved</Text>
+          </Pressable>
+        ) : null}
+        {otherActive.length ? (
+          <Pressable style={s.switchChip} onPress={switcher} accessibilityRole="button" accessibilityLabel={`Active work: ${otherActive.length + 1} projects`}>
+            <Icon name="arrow-swap" size={16} color={c.accent} />
+            <Text style={s.switchText}>{otherActive.length + (isActive ? 1 : 0)}</Text>
           </Pressable>
         ) : null}
         <IconButton icon="ellipsis" label="Project menu" onPress={menu} />
@@ -268,6 +329,8 @@ const makeStyles = ({ c }: Theme) =>
     sub: { color: c.textMuted, fontSize: font.xs, flexShrink: 1 },
     unsaved: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: spacing.sm, minHeight: 44 },
     unsavedText: { color: c.warning, fontSize: font.xs, fontWeight: '600' },
+    switchChip: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: spacing.sm, height: 32, borderRadius: 16, borderWidth: 1, borderColor: c.border },
+    switchText: { color: c.accent, fontSize: font.sm, fontWeight: '700' },
     body: { flex: 1, flexDirection: 'row' },
     activityBar: { width: 52, backgroundColor: c.activityBar, alignItems: 'center', paddingTop: spacing.xs, gap: 2 },
     activityActive: { borderLeftWidth: 2, borderLeftColor: c.statusBarText, borderRadius: 0 },

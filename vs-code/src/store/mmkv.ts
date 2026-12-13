@@ -19,6 +19,8 @@ export const StorageKeys = {
   explorer: 'explorer.v1',
   search: 'search.v1',
   github: 'github.v1',
+  /** Projects kept active to switch between ("Active work") and the view each was left on. */
+  activeWork: 'activeWork.v1',
 } as const;
 
 export const zustandStorage: StateStorage = {

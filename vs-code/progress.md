@@ -160,11 +160,23 @@ run; Java tool shown as installed from its "command not found" output.
     the screen was used, full-screen programs and Claude's prompt were cut off);
   - an agent terminal sized by another screen is drawn at that size, shrunk to fit the width, with
     a "Sized by another screen · Fit to phone" bar; layout changes no longer steal the size;
+    the bar shows only if the difference lasts 2 s (it flashed on every tap that opened or closed
+    the keyboard). ✅ Samsung: screen recording of 3 keyboard open/close taps, bar never shown;
   - minimum contrast 4.5 (Claude's dark-theme white text was invisible on the light terminal);
   - Claude detected in any terminal: message box, ⇧Tab and 1/2/3 keys; ⇧Tab always on the key bar;
   - ^C is sent without a confirmation (^D still asks at a shell prompt);
   - agent terminals re-attach with backoff after a drop and when shown; the screen is kept;
   - the tab strip scrolls to the active terminal.
+  - a terminal silent for 6 s shows "No prompt yet… shell startup may be stuck" with Send Ctrl+C
+    (Home Mac: zsh sometimes hangs in /etc/zprofile's path_helper; typed keys then wait). ⏳ the
+    bar itself not yet seen on the device.
+- ✅ Active work (2026-12-13): project ⋮ → "Keep active & open another" adds the project to an
+  "Active work" list (top of Home, persisted) and to a ⇄ N switcher in the project header.
+  Leaving a project never stops terminals or disconnects; each project reopens on the view it was
+  left on. ✅ Samsung: Algo-Trading (Home Mac, Claude working via the agent) kept active, opened
+  vs-code (Office Pc), switched back with ⇄: Claude still running (timer 21m→26m), screen intact.
+  Not verified: a plain-SSH (non-agent) terminal surviving the switch; Office Pc was unreachable
+  (relay port 2299 accepts TCP but no SSH banner).
 
 ## Known issues
 - ✅ (fixed 2026-12-13) Claude Code's status-line symbols (`⏵⏵`) rendered as boxes: a Noto Sans
