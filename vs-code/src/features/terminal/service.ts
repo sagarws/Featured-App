@@ -131,12 +131,15 @@ async function openViaAgent(s: TermSession): Promise<boolean> {
       return false;
     }
     patch(s.id, { status: 'disconnected' });
-    note(s.id, `Cannot reach the terminal agent: ${describeError(e)}. The session keeps running on the computer; tap Reconnect to try again.`);
+    // Retries come back here: say it once.
+    if (s.status !== 'disconnected') {
+      note(s.id, `Cannot reach the terminal agent: ${describeError(e)}. The session keeps running on the computer; retrying (or tap Reconnect).`);
+    }
     return true;
   }
   try {
     if (s.agent) {
-      await link.attach(s.agent, s.cols, s.rows);
+      await link.attach(s.agent, s.cols, s.rows, !s.shared);
     } else {
       const created = await link.create({ kind: s.kind, cwd: s.cwd, cols: s.cols, rows: s.rows, name: s.title });
       patch(s.id, { agent: created.id });
@@ -154,6 +157,29 @@ async function openViaAgent(s: TermSession): Promise<boolean> {
   return true;
 }
 
+const AGENT_RETRY_MS = [2000, 4000, 8000, 15000, 30000, 30000, 30000, 30000];
+const agentRetry = new Map<string, ReturnType<typeof setTimeout>>();
+const waitingAgentSessions = (connId: string) =>
+  useTerminals.getState().sessions.filter(s => s.connectionId === connId && s.viaAgent && s.agent && s.status === 'disconnected');
+
+/**
+ * Re-attaches a server's disconnected agent terminals, backing off while it fails.
+ * While SSH itself is down, onConnected takes over. Reconnect in the view stays available.
+ */
+function scheduleAgentRetry(connId: string, attempt = 0) {
+  if (agentRetry.has(connId) || attempt >= AGENT_RETRY_MS.length) return;
+  agentRetry.set(
+    connId,
+    setTimeout(async () => {
+      agentRetry.delete(connId);
+      if (!waitingAgentSessions(connId).length) return;
+      if (useConnRuntime.getState().byId[connId]?.status !== 'connected') return;
+      for (const s of waitingAgentSessions(connId)) await open(s);
+      if (waitingAgentSessions(connId).length) scheduleAgentRetry(connId, attempt + 1);
+    }, AGENT_RETRY_MS[attempt]),
+  );
+}
+
 const byAgentId = (agentId: string) => useTerminals.getState().sessions.find(x => x.viaAgent && x.agent === agentId);
 
 function wireAgentEvents() {
@@ -165,7 +191,11 @@ function wireAgentEvents() {
         termOutput.clear(s.id);
         note(s.id, '');
       }
-      if (data) termOutput.append(s.id, data);
+      if (data) appendOutput(s.id, data);
+    },
+    size(agentId, cols, rows) {
+      const s = byAgentId(agentId);
+      if (s && (s.ptyCols !== cols || s.ptyRows !== rows)) useTerminals.getState().patch(s.id, { ptyCols: cols, ptyRows: rows });
     },
     exit(agentId, code) {
       const s = byAgentId(agentId);
@@ -179,15 +209,26 @@ function wireAgentEvents() {
         useTerminals.getState().patch(s.id, { status: 'disconnected' });
         note(s.id, 'Disconnected from the terminal agent — the session keeps running on the computer. Reconnecting…');
       }
-      // The SSH connection may still be up (agent restarted): re-attach shortly.
-      setTimeout(() => {
-        if (useConnRuntime.getState().byId[connId]?.status !== 'connected') return;
-        for (const s of useTerminals.getState().sessions) {
-          if (s.connectionId === connId && s.viaAgent && s.status === 'disconnected') void open(s);
-        }
-      }, 3000);
+      // The SSH connection may still be up (agent restarted): re-attach with backoff.
+      scheduleAgentRetry(connId);
     },
   });
+}
+
+/** Claude Code's banner / status line: marks the terminal as running Claude. */
+const CLAUDE_SIGNS = /Claude Code v\d|\? for shortcuts|shift\+tab to cycle/;
+
+function appendOutput(id: string, data: string) {
+  termOutput.append(id, data);
+  const s = getSession(id);
+  if (s && !s.claudeSeen && s.kind !== 'claude' && CLAUDE_SIGNS.test(data)) useTerminals.getState().patch(id, { claudeSeen: true });
+}
+
+/** Makes an agent terminal take this phone's size now (it otherwise follows the screen that typed last). */
+export function fitToPhone(id: string) {
+  const s = getSession(id);
+  if (!s?.viaAgent || !s.agent || s.status !== 'running') return;
+  openLink(s.connectionId)?.resize(s.agent, s.cols, s.rows, true);
 }
 
 export function writeInput(id: string, data: string) {
@@ -209,8 +250,64 @@ export function resize(id: string, cols: number, rows: number) {
   useTerminals.getState().patch(id, { cols, rows });
   if (s.status !== 'running') return;
   if (s.viaAgent) {
-    if (s.agent) openLink(s.connectionId)?.resize(s.agent, cols, rows);
+    // Passive: the agent applies it while this phone is the active screen (typed last).
+    // Taking control on every layout change would fight the other screens.
+    if (s.agent) openLink(s.connectionId)?.resize(s.agent, cols, rows, false);
   } else hostFor(s.connectionId).shellResize(id, cols, rows);
+}
+
+export interface RunningTerminal {
+  agentId: string;
+  name: string;
+  kind: SessionKind;
+  cwd: string;
+  /** Other clients watching it now (IDE, Featured App, phones). */
+  viewers: number;
+}
+
+/**
+ * Terminals running on the project's computer through its terminal agent that
+ * are not open in this app yet: ones started in the IDE, Featured App, or by
+ * this app before it was reinstalled. Rejects UNAVAILABLE without an agent.
+ */
+export async function listRunningTerminals(pid: string): Promise<RunningTerminal[]> {
+  const p = getProject(pid);
+  if (!p || isLocal(p.connectionId)) throw new SshError('UNAVAILABLE', 'Only for projects on a computer');
+  await ensureConnected(p.connectionId);
+  const rt = useConnRuntime.getState().byId[p.connectionId];
+  if (!rt?.hasAgent || !rt.home) {
+    throw new SshError('UNAVAILABLE', 'The Remote Terminal agent is not installed on this computer (Featured App → Remote Terminal → Allow phones).');
+  }
+  const link = await agentLink(p.connectionId, rt.home);
+  const alreadyOpen = new Set(useTerminals.getState().sessions.filter(s => s.connectionId === p.connectionId && s.agent).map(s => s.agent));
+  return (await link.list())
+    .filter(x => x.status === 'running' && !alreadyOpen.has(x.id))
+    .map(x => ({ agentId: x.id, name: x.name, kind: x.kind, cwd: x.cwd, viewers: (x as { subscribers?: number }).subscribers ?? 0 }));
+}
+
+/** Opens a terminal that is already running on the computer, as a shared session. */
+export async function attachRunningTerminal(pid: string, t: RunningTerminal): Promise<string | null> {
+  const p = getProject(pid);
+  if (!p) return null;
+  const id = newId('t');
+  const session: TermSession = {
+    id,
+    projectId: pid,
+    connectionId: p.connectionId,
+    kind: t.kind,
+    title: t.name,
+    cwd: t.cwd,
+    viaAgent: true,
+    agent: t.agentId,
+    shared: true,
+    status: 'starting',
+    createdAt: Date.now(),
+    cols: 80,
+    rows: 24,
+  };
+  useTerminals.getState().add(session);
+  await open(session);
+  return id;
 }
 
 /** Re-attaches (tmux) or starts the session again. */
@@ -236,17 +333,21 @@ export async function restart(id: string): Promise<void> {
   await open({ ...s, ...getSession(id) } as TermSession);
 }
 
-export async function reconnectSession(id: string): Promise<void> {
+/** quiet: automatic attempts don't toast. */
+export async function reconnectSession(id: string, quiet = false): Promise<void> {
   const s = getSession(id);
   if (!s) return;
   try {
     await ensureConnected(s.connectionId);
   } catch (e) {
-    toast(describeError(e), 'error');
+    if (!quiet) toast(describeError(e), 'error');
     return;
   }
-  termOutput.clear(id);
-  note(id, '');
+  // An agent terminal keeps its screen: the agent sends only what was missed (or a full reset).
+  if (!s.viaAgent) {
+    termOutput.clear(id);
+    note(id, '');
+  }
   await open(s);
 }
 
@@ -256,7 +357,9 @@ export async function closeSession(id: string): Promise<void> {
   if (s.viaAgent && s.agent) {
     const home = useConnRuntime.getState().byId[s.connectionId]?.home;
     const link = openLink(s.connectionId) ?? (home ? await agentLink(s.connectionId, home).catch(() => undefined) : undefined);
-    await link?.kill(s.agent);
+    // A shared terminal belongs to whoever opened it: closing it here only stops watching.
+    if (s.shared) await link?.detach(s.agent);
+    else await link?.kill(s.agent);
   }
   hostFor(s.connectionId).shellClose(id);
   if (s.tmux) {
@@ -301,7 +404,7 @@ export async function detectClaude(connId: string): Promise<{ path: string; vers
 export function startTerminalWatcher(): () => void {
   wireAgentEvents();
   const subs = [
-    sshEvents.onShellData(({ shellId, data }) => termOutput.append(shellId, data)),
+    sshEvents.onShellData(({ shellId, data }) => appendOutput(shellId, data)),
     sshEvents.onShellExit(({ shellId, code }) => {
     const s = getSession(shellId);
     if (!s || s.status === 'starting') return;
@@ -333,13 +436,18 @@ export function startTerminalWatcher(): () => void {
     }
   });
   const offConnected = onConnected(connId => {
+    const reopening: Promise<void>[] = [];
     for (const s of useTerminals.getState().sessions) {
       if (s.connectionId === connId && s.status === 'disconnected' && (s.tmux || (s.viaAgent && s.agent))) {
-        termOutput.clear(s.id);
-        note(s.id, '');
-        void open(s);
+        if (!s.viaAgent) termOutput.clear(s.id);
+        if (!s.viaAgent) note(s.id, '');
+        reopening.push(open(s));
       }
     }
+    // An agent that was still starting (login item) gets more tries.
+    void Promise.all(reopening).then(() => {
+      if (waitingAgentSessions(connId).length) scheduleAgentRetry(connId, 1);
+    });
   });
   return () => {
     subs.forEach(x => x.remove());

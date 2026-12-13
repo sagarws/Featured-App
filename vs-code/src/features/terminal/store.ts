@@ -21,13 +21,23 @@ export interface TermSession {
   viaAgent?: boolean;
   /** The agent's session id, once created. */
   agent?: string;
+  /** Opened elsewhere (IDE, Featured App, another phone) and attached here: Close only detaches. */
+  shared?: boolean;
   status: SessionStatus;
   exitCode?: number;
   error?: string;
   createdAt: number;
-  /** Last PTY size sent to the server. */
+  /** Last PTY size sent to the server (this phone's fitted size). */
   cols: number;
   rows: number;
+  /**
+   * The PTY's real size when it can differ from ours: an agent terminal follows
+   * whichever screen typed last (the Mac, another phone). The view draws at this size.
+   */
+  ptyCols?: number;
+  ptyRows?: number;
+  /** Claude Code was seen running in this terminal (shows its keys and the message box). */
+  claudeSeen?: boolean;
 }
 
 interface TerminalState {

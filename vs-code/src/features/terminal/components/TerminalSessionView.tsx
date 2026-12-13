@@ -7,7 +7,7 @@ import { dark, font, light, spacing, useStyles, useTheme, type Theme } from '../
 import { useSettings } from '../../settings/store';
 import { applyMods, arrowKey, NO_MODS, pasteInput, promptInput, type Arrow, type Mods } from '../keys';
 import { termOutput } from '../output';
-import { onTerminalNote, reconnectSession, resize, restart, writeInput } from '../service';
+import { fitToPhone, onTerminalNote, reconnectSession, resize, restart, writeInput } from '../service';
 import { useTerminals } from '../store';
 import { TerminalView, type TerminalViewHandle } from './TerminalView';
 
@@ -21,6 +21,8 @@ export function TerminalSessionView({ sessionId, visible }: { sessionId: string;
   const termTheme = useSettings(st => st.terminalTheme);
   const view = useRef<TerminalViewHandle>(null);
   const ready = useRef(false);
+  const [isReady, setIsReady] = useState(false);
+  const inputToggled = useRef(false);
   const [mods, setMods] = useState<Mods>(NO_MODS);
   const [bracketed, setBracketed] = useState(false);
   const [selection, setSelection] = useState('');
@@ -29,6 +31,28 @@ export function TerminalSessionView({ sessionId, visible }: { sessionId: string;
   const [prompt, setPrompt] = useState('');
   const modsRef = useRef(mods);
   modsRef.current = mods;
+  const isClaude = session?.kind === 'claude' || !!session?.claudeSeen;
+
+  // Draw at the PTY's real size: ours, or the size another screen gave an agent terminal.
+  const drawCols = (session?.viaAgent ? session.ptyCols : undefined) ?? session?.cols ?? 80;
+  const drawRows = (session?.viaAgent ? session.ptyRows : undefined) ?? session?.rows ?? 24;
+  useEffect(() => {
+    if (isReady) view.current?.resize(drawCols, drawRows);
+  }, [isReady, drawCols, drawRows]);
+
+  // A disconnected agent terminal on screen reconnects by itself (at most every 10 s).
+  const lastAutoReconnect = useRef(0);
+  useEffect(() => {
+    if (!visible || session?.status !== 'disconnected' || !session.viaAgent) return;
+    if (Date.now() - lastAutoReconnect.current < 10000) return;
+    lastAutoReconnect.current = Date.now();
+    void reconnectSession(sessionId, true);
+  }, [visible, session?.status, session?.viaAgent, sessionId]);
+
+  // Claude started in a plain terminal: offer the message box once (unless toggled by hand).
+  useEffect(() => {
+    if (session?.claudeSeen && !inputToggled.current) setShowInput(true);
+  }, [session?.claudeSeen]);
 
   const palette = termTheme === 'dark' ? dark : termTheme === 'light' ? light : c;
   const colors = { bg: palette.terminalBg, fg: palette.terminalFg, cursor: palette.terminalFg, selection: palette.selection };
@@ -63,6 +87,7 @@ export function TerminalSessionView({ sessionId, visible }: { sessionId: string;
 
   const onReady = useCallback(() => {
     ready.current = true;
+    setIsReady(true);
     view.current?.setTheme(colors);
     view.current?.setFontSize(useSettings.getState().terminalFontSize);
     view.current?.reset(termOutput.get(sessionId));
@@ -93,10 +118,15 @@ export function TerminalSessionView({ sessionId, visible }: { sessionId: string;
   };
   const arrow = (d: Arrow) => key(arrowKey(d, mods));
 
-  const confirmSignal = async (label: string, seq: string) => {
-    if (session?.kind === 'claude' || (await dialog.confirm({ title: `Send ${label}?`, message: label === 'Ctrl+C' ? 'Interrupts the running program.' : 'Ends input (may close the shell).', confirmText: 'Send' }))) {
-      send(seq);
+  // Ctrl+D at a shell prompt logs out: ask first. Ctrl+C is sent at once.
+  const sendEof = async () => {
+    if (isClaude || (await dialog.confirm({ title: 'Send Ctrl+D?', message: 'Ends input (at a shell prompt this closes the terminal).', confirmText: 'Send' }))) {
+      send('\x04');
     }
+  };
+  const toggleInput = () => {
+    inputToggled.current = true;
+    setShowInput(v => !v);
   };
 
   const paste = async () => {
@@ -121,9 +151,18 @@ export function TerminalSessionView({ sessionId, visible }: { sessionId: string;
       : session.status === 'exited'
       ? { kind: 'info' as const, text: `Session ended${session.exitCode !== undefined && session.exitCode >= 0 ? ` (exit ${session.exitCode})` : ''}.`, action: 'Restart' }
       : null;
+  const sizedElsewhere = !!session.viaAgent && session.status === 'running' && !!session.ptyCols && (session.ptyCols !== session.cols || session.ptyRows !== session.rows);
 
   return (
     <View style={s.flex}>
+      {sizedElsewhere && !banner ? (
+        <View style={s.sizeBar}>
+          <Text style={s.sizeText} numberOfLines={2}>
+            Sized by another screen ({session.ptyCols}×{session.ptyRows}). Typing here fits it to this phone.
+          </Text>
+          <Button title="Fit to phone" compact variant="secondary" onPress={() => fitToPhone(sessionId)} />
+        </View>
+      ) : null}
       {banner ? (
         <Banner
           kind={banner.kind}
@@ -171,21 +210,22 @@ export function TerminalSessionView({ sessionId, visible }: { sessionId: string;
           <TextInput
             value={prompt}
             onChangeText={setPrompt}
-            placeholder={session.kind === 'claude' ? 'Message Claude… (Send = Enter)' : 'Command… (Send = Enter)'}
+            placeholder={isClaude ? 'Message Claude… (Send = Enter)' : 'Command… (Send = Enter)'}
             placeholderTextColor={c.textFaint}
             style={s.input}
             multiline
             autoCapitalize="none"
-            autoCorrect={session.kind === 'claude'}
+            autoCorrect={isClaude}
           />
           <IconButton icon="send" label="Send" color={c.accent} onPress={submitPrompt} />
         </View>
       ) : null}
       <ScrollView horizontal keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false} style={s.keys} contentContainerStyle={s.keysContent}>
         <IconButton icon="keyboard" label="Keyboard" onPress={() => view.current?.focus()} />
-        <IconButton icon="edit" label="Toggle input box" active={showInput} onPress={() => setShowInput(v => !v)} />
+        <IconButton icon="edit" label="Toggle input box" active={showInput} onPress={toggleInput} />
         <Key label="Esc" onPress={() => key('\x1b')} />
         <Key label="Tab" onPress={() => key('\t')} />
+        <Key label="⇧Tab" onPress={() => key('\x1b[Z')} />
         <Key label="Ctrl" active={mods.ctrl} onPress={() => setMods(m => ({ ...m, ctrl: !m.ctrl }))} />
         <Key label="Alt" active={mods.alt} onPress={() => setMods(m => ({ ...m, alt: !m.alt }))} />
         <IconButton icon="arrow-up" label="Up" onPress={() => arrow('up')} />
@@ -193,14 +233,13 @@ export function TerminalSessionView({ sessionId, visible }: { sessionId: string;
         <IconButton icon="arrow-left" label="Left" onPress={() => arrow('left')} />
         <IconButton icon="arrow-right" label="Right" onPress={() => arrow('right')} />
         <Key label="⏎" onPress={() => key('\r')} />
-        <Key label="^C" onPress={() => confirmSignal('Ctrl+C', '\x03')} />
-        <Key label="^D" onPress={() => confirmSignal('Ctrl+D', '\x04')} />
-        {session.kind === 'claude' ? (
+        <Key label="^C" onPress={() => key('\x03')} />
+        <Key label="^D" onPress={sendEof} />
+        {isClaude ? (
           <>
             <Key label="1" onPress={() => key('1')} />
             <Key label="2" onPress={() => key('2')} />
             <Key label="3" onPress={() => key('3')} />
-            <Key label="⇧Tab" onPress={() => key('\x1b[Z')} />
           </>
         ) : null}
         <IconButton icon="clippy" label="Paste" onPress={paste} />
@@ -232,6 +271,8 @@ function Key({ label, onPress, active }: { label: string; onPress: () => void; a
 const makeStyles = ({ c }: Theme) =>
   StyleSheet.create({
     flex: { flex: 1 },
+    sizeBar: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: 6, backgroundColor: c.surfaceAlt },
+    sizeText: { flex: 1, color: c.textMuted, fontSize: font.sm },
     selBar: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingLeft: spacing.md, backgroundColor: c.surfaceAlt },
     selText: { flex: 1, color: c.text, fontSize: font.sm },
     latest: { position: 'absolute', right: spacing.md, bottom: spacing.md, backgroundColor: c.accent, borderRadius: 16, paddingHorizontal: spacing.md, paddingVertical: 6 },

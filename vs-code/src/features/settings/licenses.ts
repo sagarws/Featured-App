@@ -1,5 +1,6 @@
 /** Third-party components shipped in the app (APK). Sources are linked for the (L)GPL parts. */
 export const LICENSES: { name: string; license: string; url: string }[] = [
+  { name: 'Noto Sans Symbols 2 (subset, terminal symbols)', license: 'OFL-1.1', url: 'https://github.com/notofonts/symbols' },
   { name: 'proot 5.1.107 (Termux build)', license: 'GPL-2.0-or-later', url: 'https://github.com/termux/proot' },
   { name: 'talloc 2.5.0', license: 'LGPL-3.0-or-later', url: 'https://www.samba.org/ftp/talloc/' },
   { name: 'libandroid-shmem 0.7', license: 'BSD-3-Clause', url: 'https://github.com/termux/libandroid-shmem' },

@@ -138,19 +138,37 @@ run; Java tool shown as installed from its "command not found" output.
   only key auth with a phone-generated key).
 - ⬜ iOS: the SSH module is Android-only (Kotlin/sshj). The `ios/` folder is template only.
 
-- 🟡 Terminals through the computer's Remote Terminal agent (Settings → "Use the computer's
+- ✅ Terminals through the computer's Remote Terminal agent (Settings → "Use the computer's
   terminal agent", on by default). Remote projects whose server has `~/.remote-terminal/admin.token`
   open terminals and Claude through the agent (SSH port forward to its 127.0.0.1:7420 WebSocket),
   so on a Mac Claude uses the login Keychain instead of saying "Not logged in" over SSH; sessions
   survive disconnects and app restarts. Falls back to a plain SSH terminal when the agent can't be
   reached. Mac side: login item `~/Library/LaunchAgents/com.featuredapp.terminal-agent.plist`.
   Verified on the office Mac: a launchd-started agent's terminal reports `claude auth status` →
-  `"loggedIn": true`; the agent accepts the Origin header React Native sends. **Not yet verified
-  on the phone.**
+  `"loggedIn": true`; the agent accepts the Origin header React Native sends. ✅ Samsung
+  (2026-12-13): new terminal in the vs-code project runs through the agent (`$RT_SESSION_ID` =
+  `E83zPuh2TaPr`); `claude --resume` there lists this folder's saved conversations.
+- ✅ Open a running terminal (Terminal → + → "Open a running terminal"): lists the agent's running
+  sessions not open in the app (IDE, Featured App, other phones) and attaches as a shared session;
+  Close only detaches, the terminal keeps running. Size changes only once you type there (or when
+  nobody else is watching). Checked list → attach → replay → detach against the office Mac's agent
+  from Node. ✅ Samsung: "Terminal 1" (started on the Mac, Claude running) attached from the phone;
+  Claude shows Opus 5.5 · Claude Ultra (Keychain login) and answered "hi".
+
+- ✅ Terminal UI fixes (2026-12-13, verified on the Samsung):
+  - the on-screen terminal now takes the PTY's real size (it stayed 80×24: only the top half of
+    the screen was used, full-screen programs and Claude's prompt were cut off);
+  - an agent terminal sized by another screen is drawn at that size, shrunk to fit the width, with
+    a "Sized by another screen · Fit to phone" bar; layout changes no longer steal the size;
+  - minimum contrast 4.5 (Claude's dark-theme white text was invisible on the light terminal);
+  - Claude detected in any terminal: message box, ⇧Tab and 1/2/3 keys; ⇧Tab always on the key bar;
+  - ^C is sent without a confirmation (^D still asks at a shell prompt);
+  - agent terminals re-attach with backoff after a drop and when shown; the screen is kept;
+  - the tab strip scrolls to the active terminal.
 
 ## Known issues
-- Two Unicode symbols Claude Code uses in its status line (`⏵⏵`) render as boxes in the terminal:
-  Android's monospace font lacks those glyphs. Text and colours are otherwise correct.
+- ✅ (fixed 2026-12-13) Claude Code's status-line symbols (`⏵⏵`) rendered as boxes: a Noto Sans
+  Symbols 2 subset is now bundled as the terminal's fallback font (`scripts/terminal-fonts/`).
 - Release builds fall back to the template debug key unless `MOBILECODE_RELEASE_*` properties
   point at your own keystore (see `android/app/build.gradle`); create one before distributing.
 

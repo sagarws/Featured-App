@@ -37,6 +37,8 @@ export interface AgentSessionInfo {
 
 export interface AgentEvents {
   output(agentSessionId: string, data: string, reset: boolean): void;
+  /** The PTY's current size (it follows the screen that typed last). */
+  size(agentSessionId: string, cols: number, rows: number): void;
   exit(agentSessionId: string, exitCode: number | undefined): void;
   /** The link closed (agent stopped, SSH dropped). Sessions keep running on the server. */
   closed(connId: string): void;
@@ -174,6 +176,10 @@ class AgentLink {
       // 'attached' replies also carry output: fall through to deliver it.
       if (m.type !== 'attached') return;
     }
+    const info = m.session as (AgentSessionInfo & { cols?: number; rows?: number }) | undefined;
+    if (info?.id && info.cols && info.rows && (m.type === 'attached' || m.type === 'session.updated' || m.type === 'session.created')) {
+      this.events.size(info.id, info.cols, info.rows);
+    }
     switch (m.type) {
       case 'attached':
         this.offsets.set(m.sessionId, m.offset + m.data.length);
@@ -218,14 +224,24 @@ class AgentLink {
     return r.session;
   }
 
-  async attach(agentSessionId: string, cols: number, rows: number): Promise<AgentSessionInfo> {
+  /** Every session the agent knows (running and recently ended), whoever opened it. */
+  async list(): Promise<AgentSessionInfo[]> {
+    const r = await this.request<{ sessions: AgentSessionInfo[] }>({ type: 'session.list' });
+    return r.sessions ?? [];
+  }
+
+  /**
+   * active: take over the terminal size now. false for a terminal opened elsewhere
+   * (IDE, Featured App): its size changes only once you type here.
+   */
+  async attach(agentSessionId: string, cols: number, rows: number, active = true): Promise<AgentSessionInfo> {
     const r = await this.request<{ session: AgentSessionInfo }>({
       type: 'session.attach',
       sessionId: agentSessionId,
       fromOffset: this.offsets.get(agentSessionId),
       cols: clamp(cols, 2, 1000),
       rows: clamp(rows, 1, 500),
-      active: true,
+      active,
     });
     return r.session;
   }
@@ -237,8 +253,9 @@ class AgentLink {
     }
   }
 
-  resize(agentSessionId: string, cols: number, rows: number) {
-    if (this.open) this.ws!.send(JSON.stringify({ type: 'resize', sessionId: agentSessionId, cols: clamp(cols, 2, 1000), rows: clamp(rows, 1, 500), active: true }));
+  /** active false: remembered by the agent, applied when this phone types (shared terminals). */
+  resize(agentSessionId: string, cols: number, rows: number, active = true) {
+    if (this.open) this.ws!.send(JSON.stringify({ type: 'resize', sessionId: agentSessionId, cols: clamp(cols, 2, 1000), rows: clamp(rows, 1, 500), active }));
   }
 
   async kill(agentSessionId: string): Promise<void> {

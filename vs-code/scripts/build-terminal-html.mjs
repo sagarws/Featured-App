@@ -33,6 +33,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = path => readFileSync(join(root, 'node_modules', path), 'utf8');
+const symbolsFont = readFileSync(join(root, 'scripts/terminal-fonts/mc-symbols.woff2')).toString('base64');
 const xtermVersion = JSON.parse(read('@xterm/xterm/package.json')).version;
 
 const pageScript = `
@@ -42,8 +43,12 @@ const pageScript = `
     cursorBlink: true,
     scrollback: 10000,
     fontSize: 13,
-    fontFamily: 'monospace',
+    // System monospace, then bundled symbols it lacks (Claude Code's ⏵⏵, ⏸, ✻ …).
+    fontFamily: 'monospace, MCSymbols',
     allowProposedApi: true,
+    // Programs pick colours for one background (Claude Code's dark theme draws white
+    // text): adjust any colour too faint to read on the current background.
+    minimumContrastRatio: 4.5,
     theme: { background: '#0b0d12', foreground: '#e6e6e6', cursor: '#e6e6e6' }
   });
   var fit = new FitAddon.FitAddon();
@@ -127,17 +132,23 @@ const pageScript = `
       followFrame = 0;
       var el = term.element;
       if (!el) return;
-      var over = el.offsetHeight - box.clientHeight;
+      // Wider than the view (another device sized the pty): shrink to fit the width.
+      // The .xterm box spans the view; the drawn width is the screen element's.
+      var screenEl = el.querySelector('.xterm-screen');
+      var w = screenEl ? screenEl.offsetWidth : el.offsetWidth;
+      var scale = w > box.clientWidth + 1 ? box.clientWidth / w : 1;
+      var over = el.offsetHeight * scale - box.clientHeight;
       var shift = 0;
       if (over > 0) {
-        var ch = cellHeight();
+        var ch = cellHeight() * scale;
         var b = term.buffer.active;
         var cursorRow = b.cursorY + b.baseY - b.viewportY;
         var need = (cursorRow + 1) * ch + ch * 0.5 - box.clientHeight;
         // A scrolled-back view shows its top; the live view follows the cursor.
         shift = b.viewportY < b.baseY ? 0 : Math.max(0, Math.min(over, need));
       }
-      el.style.transform = shift ? 'translateY(' + (-shift) + 'px)' : '';
+      var tf = (shift ? 'translateY(' + (-shift) + 'px)' : '') + (scale < 1 ? ' scale(' + scale + ')' : '');
+      el.style.transform = tf.trim();
     });
   };
   term.onRender(follow);
@@ -361,7 +372,7 @@ const pageScript = `
       case 'clearSelection': term.clearSelection(); break;
       case 'bottom': stopGlide(); term.scrollToBottom(); break;
       case 'ended': term.write('\\r\\n\\x1b[2m[' + m.text + ']\\x1b[0m\\r\\n'); break;
-      case 'resize': if (m.cols !== term.cols || m.rows !== term.rows) term.resize(m.cols, m.rows); break;
+      case 'resize': if (m.cols !== term.cols || m.rows !== term.rows) term.resize(m.cols, m.rows); follow(); break;
       case 'font': if (term.options.fontSize !== m.size) term.options.fontSize = m.size; propose(); break;
       case 'focus': term.focus(); break;
       case 'blur': term.blur(); break;
@@ -380,11 +391,12 @@ const pageScript = `
 const html = `<!doctype html>
 <html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:">
 <style>${read('@xterm/xterm/css/xterm.css')}
+@font-face { font-family: MCSymbols; src: url(data:font/woff2;base64,${symbolsFont}) format('woff2'); }
 html, body { margin: 0; height: 100%; background: #0b0d12; overflow: hidden; }
 #t { position: absolute; inset: 4px; overflow: hidden; touch-action: none; }
-.xterm { will-change: transform; }
+.xterm { will-change: transform; transform-origin: 0 0; }
 </style></head>
 <body><div id="t"></div>
 <script>${read('@xterm/xterm/lib/xterm.js')}</script>
