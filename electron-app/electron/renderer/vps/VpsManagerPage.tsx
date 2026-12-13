@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Alert, Box, Button, CircularProgress, Grid, Stack, Typography } from '@mui/material'
 import toast from 'react-hot-toast'
-import type { VpsAccessMode } from '@shared/types/vps'
+import type { VpsAccessMode, VpsRelayTarget } from '@shared/types/vps'
 import { endpointForMode } from '@shared/utils/vps'
 import { useSystemInfo, useVpsMetrics, useVpsNetwork, useVpsStatus } from './hooks'
 import ConnectionCard from './components/ConnectionCard'
@@ -57,6 +57,11 @@ const VpsManagerPage = () => {
     if (!r.ok) toast.error(r.error)
   }
 
+  const setRelayTarget = async (target: VpsRelayTarget) => {
+    const r = await api.setRelayTarget(target)
+    if (!r.ok) toast.error(r.error)
+  }
+
   const server = status.server
   const endpoint = server ? endpointForMode(network, status.tunnel, server.accessMode, server.port) : null
   const tearingDown = status.busy === 'disconnect' || status.busy === 'recover'
@@ -103,11 +108,15 @@ const VpsManagerPage = () => {
             <Stack spacing={4}>
               <SshConfigCard
                 endpoint={endpoint}
-                username={server.username}
+                username={server.accessMode === 'relay' && server.relayTarget === 'system' ? status.systemLogin.username : server.username}
                 mode={server.accessMode}
                 tunnel={status.tunnel}
                 passwordWeak={status.passwordWeak}
                 onModeChange={m => void setMode(m)}
+                relayTarget={server.relayTarget}
+                appUser={server.username}
+                systemLogin={status.systemLogin}
+                onRelayTargetChange={t => void setRelayTarget(t)}
               />
               <NetworkCard network={network} checking={checking} onCheckPublicIp={() => void checkPublicIp()} />
             </Stack>

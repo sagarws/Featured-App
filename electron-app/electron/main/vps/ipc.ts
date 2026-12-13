@@ -2,7 +2,7 @@ import { ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { VPS_IPC } from '@shared/constants/channels'
 import type { Result } from '@shared/types/agent'
 import type { VpsConvertOptions, VpsDisconnectOptions, VpsLoginChange } from '@shared/types/vps'
-import { isAccessMode, isVpsPassword, isVpsUsername } from '@shared/utils/vps'
+import { isAccessMode, isRelayTarget, isVpsPassword, isVpsUsername } from '@shared/utils/vps'
 import { logger } from '../logger'
 import { getWindow, isRendererUrl } from '../window'
 import * as manager from './manager'
@@ -89,6 +89,10 @@ export const registerVpsIpc = (): void => {
   handle(VPS_IPC.setAccessMode, mode => {
     if (!isAccessMode(mode)) throw new Error('Invalid request.')
     return manager.setAccessMode(mode)
+  })
+  handle(VPS_IPC.setRelayTarget, target => {
+    if (!isRelayTarget(target)) throw new Error('Invalid request.')
+    return manager.setRelayTarget(target)
   })
   handle(VPS_IPC.clearSteps, () => manager.clearSteps())
 }

@@ -14,6 +14,13 @@ export type VpsPlatform = 'darwin' | 'linux' | 'win32'
  */
 export type VpsAccessMode = 'local' | 'vpn' | 'relay'
 
+/**
+ * Who visitors log in as through the relay:
+ *   app     the app's own SSH server and account (vps…), with the relay ban on wrong passwords;
+ *   system  this computer's own SSH (macOS Remote Login, port 22) and its existing accounts.
+ */
+export type VpsRelayTarget = 'app' | 'system'
+
 export interface VpsTunnelStatus {
   state: 'off' | 'connecting' | 'online' | 'error'
   /** The relay's public host — where visitors connect. */
@@ -85,6 +92,8 @@ export interface VpsManifest {
   userKept: boolean
   /** The public port the relay gave this computer last time (asked for again, so it stays the same). */
   tunnelPort?: number | null
+  /** What the relay tunnel leads to (absent: 'app'). */
+  relayTarget?: VpsRelayTarget
   createdAt: number
   startedAt: number | null
   stoppedAt: number | null
@@ -126,6 +135,7 @@ export interface VpsStatus {
     username: string
     port: number
     accessMode: VpsAccessMode
+    relayTarget: VpsRelayTarget
     startedAt: number | null
     hostKeyFingerprint: string | null
     firewall: VpsFirewallResult
@@ -137,6 +147,8 @@ export interface VpsStatus {
   lockout: { lockedUntil: number | null; recentFailures: number } | null
   /** Internet access through the relay (when the access mode is "relay"). */
   tunnel: VpsTunnelStatus
+  /** This computer's own SSH server (relay target "system"): the signed-in user and whether port 22 answers. */
+  systemLogin: { username: string; port: number; listening: boolean }
   /** The stored password is weak — worth a warning when the server is reachable from the internet. */
   passwordWeak: boolean
   lastError: string | null

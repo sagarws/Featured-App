@@ -137,6 +137,32 @@ this computer ──outbound──▶ relay 89.116.32.17 ◀── ssh user@89.1
   - The 10-failure account lockout still applies.
   - The app warns when the password is weak in this mode.
 
+### Logging in as your own account
+
+In **Internet (relay)** mode, *Log in as* chooses what the tunnel leads to:
+
+- **App account** (default): the app's own sshd and `vps…` account, as above, with
+  the relay ban after 3 wrong passwords.
+- **My account**: this computer's own SSH server on port 22 (macOS **Remote
+  Login**, Ubuntu `ssh.service`, Windows `sshd`) and your existing accounts and
+  files. The app's server must still be converted and running, because the tunnel
+  runs while it does.
+
+With *My account* the app does not follow the system's SSH log, so **there is no
+automatic ban after wrong passwords**; the relay's per-address connection limits
+still apply. Every visitor reaches sshd from `127.0.0.1`, so refuse passwords for
+exactly those connections and use keys. On macOS, as administrator:
+
+```sh
+printf '%s\n' '# Connections through the Featured App relay or a reverse tunnel arrive from localhost: keys only.' \
+  'Match Address 127.0.0.1,::1' '    PasswordAuthentication no' '    KbdInteractiveAuthentication no' \
+  | sudo tee /etc/ssh/sshd_config.d/200-relay-keys-only.conf >/dev/null
+sudo sshd -t && sudo launchctl kickstart -k system/com.openssh.sshd
+```
+
+Logins from the local network keep working with a password. Add your phone's or
+laptop's public key to `~/.ssh/authorized_keys` of the account first.
+
 ## Disconnect
 
 Disconnect asks for confirmation, then runs one elevated script that:

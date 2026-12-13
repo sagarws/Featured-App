@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
 import type { VpsManifest, VpsPlatform } from '@shared/types/vps'
-import { isAccessMode, isVpsChange, isVpsPort, isVpsUsername } from '@shared/utils/vps'
+import { isAccessMode, isRelayTarget, isVpsChange, isVpsPort, isVpsUsername } from '@shared/utils/vps'
 import { readDurableJson, removeDurableJson, writeDurableJson } from '../durableJson'
 import { logger } from '../logger'
 import { macos } from './platforms/macos'
@@ -27,7 +27,8 @@ const valid = (m: VpsManifest): boolean =>
   isAccessMode(m.accessMode) &&
   Array.isArray(m.changes) &&
   m.changes.every(isVpsChange) &&
-  (m.tunnelPort === undefined || m.tunnelPort === null || (Number.isInteger(m.tunnelPort) && m.tunnelPort > 0 && m.tunnelPort < 65536))
+  (m.tunnelPort === undefined || m.tunnelPort === null || (Number.isInteger(m.tunnelPort) && m.tunnelPort > 0 && m.tunnelPort < 65536)) &&
+  (m.relayTarget === undefined || isRelayTarget(m.relayTarget))
 
 export const readManifest = (): VpsManifest | null => {
   try {

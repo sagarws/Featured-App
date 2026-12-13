@@ -15,11 +15,11 @@ afterEach(() => cleanups.splice(0).forEach(fn => fn()))
 const listen = (server: Server): Promise<number> => new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve((server.address() as AddressInfo).port)))
 
 /** A fake sshd: banner first, then echo. Records each client's source port. */
-const fakeSshd = async () => {
+const fakeSshd = async (banner = 'FakeSSH') => {
   const sourcePorts: number[] = []
   const server = createServer(socket => {
     sourcePorts.push(socket.remotePort ?? 0)
-    socket.write('SSH-2.0-FakeSSH\r\n')
+    socket.write(`SSH-2.0-${banner}\r\n`)
     socket.pipe(socket)
   })
   const port = await listen(server)
@@ -92,6 +92,30 @@ describe('VPS SSH tunnel through the relay', () => {
     expect(sessions[0]?.[0]).toBe('127.0.0.1')
     expect(sshd.sourcePorts).toContain(sessions[0]?.[1])
     socket.destroy()
+  })
+
+  it('sends each new visitor to the current target (switching between the app account and the system SSH)', async () => {
+    const appServer = await fakeSshd('AppServer')
+    const systemServer = await fakeSshd('SystemServer')
+    const { identity } = newTunnelIdentity()
+    let target = appServer.port
+    let publicPort = 0
+    const host = new TunnelHost({
+      relay: await relay(),
+      identity: () => identity,
+      target: () => target,
+      events: { onState: (state, info) => state === 'online' && info.port && (publicPort = info.port) }
+    })
+    host.start()
+    cleanups.push(() => host.stop())
+    await until(() => publicPort > 0)
+    const first = await visit(publicPort)
+    expect(first.data).toContain('SSH-2.0-AppServer')
+    target = systemServer.port
+    const second = await visit(publicPort)
+    expect(second.data).toContain('SSH-2.0-SystemServer')
+    first.socket.destroy()
+    second.socket.destroy()
   })
 
   it('refuses a banned visitor address', async () => {

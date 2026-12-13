@@ -1,4 +1,4 @@
-import type { VpsAccessMode, VpsChange, VpsInterfaceKind, VpsNetwork, VpsPlatform, VpsStepId } from '../types/vps'
+import type { VpsAccessMode, VpsChange, VpsRelayTarget, VpsInterfaceKind, VpsNetwork, VpsPlatform, VpsStepId } from '../types/vps'
 import { VPS_CHANGES } from '../types/vps'
 
 /*
@@ -65,6 +65,9 @@ export const isVpsPort = (v: unknown): v is number =>
   typeof v === 'number' && Number.isInteger(v) && v >= VPS_PORT_RANGE.first && v <= VPS_PORT_RANGE.last
 
 export const isAccessMode = (v: unknown): v is VpsAccessMode => v === 'local' || v === 'vpn' || v === 'relay'
+export const isRelayTarget = (v: unknown): v is VpsRelayTarget => v === 'app' || v === 'system'
+/** The port of the computer's own SSH server (macOS Remote Login, Ubuntu ssh.service, Windows sshd). */
+export const SYSTEM_SSH_PORT = 22
 
 export const isVpsChange = (v: unknown): v is VpsChange => typeof v === 'string' && (VPS_CHANGES as readonly string[]).includes(v)
 

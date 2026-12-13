@@ -1,7 +1,7 @@
 import { Alert, Box, Button, CircularProgress, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material'
 import { DataObjectOutlined, TerminalOutlined } from '@mui/icons-material'
 import toast from 'react-hot-toast'
-import type { VpsAccessMode, VpsTunnelStatus } from '@shared/types/vps'
+import type { VpsAccessMode, VpsRelayTarget, VpsStatus, VpsTunnelStatus } from '@shared/types/vps'
 import { sshCommand, sshConfigJson } from '@shared/utils/vps'
 import SectionCard from '../../components/SectionCard'
 import { MONO } from './ui'
@@ -25,7 +25,11 @@ const SshConfigCard = ({
   mode,
   tunnel,
   passwordWeak,
-  onModeChange
+  onModeChange,
+  relayTarget,
+  appUser,
+  systemLogin,
+  onRelayTargetChange
 }: {
   endpoint: { host: string; port: number } | null
   username: string
@@ -33,7 +37,12 @@ const SshConfigCard = ({
   tunnel: VpsTunnelStatus
   passwordWeak: boolean
   onModeChange: (mode: VpsAccessMode) => void
+  relayTarget: VpsRelayTarget
+  appUser: string
+  systemLogin: VpsStatus['systemLogin']
+  onRelayTargetChange: (target: VpsRelayTarget) => void
 }) => {
+  const system = mode === 'relay' && relayTarget === 'system'
   const json = endpoint ? sshConfigJson(endpoint.host, username, endpoint.port) : null
   const command = endpoint ? sshCommand(endpoint.host, username, endpoint.port) : null
 
@@ -57,19 +66,41 @@ const SshConfigCard = ({
         </ToggleButtonGroup>
 
         {mode === 'relay' && (
+          <Stack direction='row' spacing={1.5} alignItems='center' flexWrap='wrap' useFlexGap>
+            <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>Log in as</Typography>
+            <ToggleButtonGroup exclusive size='small' value={relayTarget} onChange={(_e, v: VpsRelayTarget | null) => v && onRelayTargetChange(v)}>
+              <ToggleButton value='app'>App account ({appUser})</ToggleButton>
+              <ToggleButton value='system'>My account{systemLogin.username ? ` (${systemLogin.username})` : ''}</ToggleButton>
+            </ToggleButtonGroup>
+          </Stack>
+        )}
+        {system && !systemLogin.listening && (
+          <Alert severity='error'>
+            This computer's own SSH server is not answering on port {systemLogin.port}. On macOS turn on System Settings → General → Sharing → <b>Remote Login</b> and
+            allow your account.
+          </Alert>
+        )}
+        {system && (
+          <Alert severity='warning'>
+            Visitors reach your real account, with all its files, from the internet. The relay still limits connections per address, but the app cannot follow the
+            system's SSH log, so there is <b>no automatic ban after wrong passwords</b>. Use SSH keys and refuse passwords for connections through the relay (they arrive
+            from 127.0.0.1): see <b>docs/VPS_MANAGER.md → Logging in as your own account</b>.
+          </Alert>
+        )}
+        {mode === 'relay' && (
           <Alert
             severity={tunnel.state === 'online' ? 'success' : tunnel.state === 'error' ? 'error' : 'info'}
             icon={tunnel.state === 'connecting' ? <CircularProgress size={18} /> : undefined}
           >
             {tunnel.state === 'online'
-              ? `Reachable from any internet connection through the relay ${tunnel.host ?? ''}. Visitors with 3 wrong passwords are banned for an hour.`
+              ? `Reachable from any internet connection through the relay ${tunnel.host ?? ''}.${system ? '' : ' Visitors with 3 wrong passwords are banned for an hour.'}`
               : tunnel.state === 'error'
                 ? `The relay is not reachable: ${tunnel.error ?? 'unknown error'}. Retrying automatically.`
                 : 'Connecting to the relay…'}
             {tunnel.state === 'online' && tunnel.bannedRecently > 0 && ` ${tunnel.bannedRecently} address(es) banned in the last hour.`}
           </Alert>
         )}
-        {mode === 'relay' && passwordWeak && (
+        {mode === 'relay' && !system && passwordWeak && (
           <Alert severity='warning'>
             Your password is weak, and in this mode anyone on the internet can try it. Use <b>Change username / password</b> to set a longer one.
           </Alert>

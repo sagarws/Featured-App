@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs'
-import { cpus, hostname, totalmem, uptime } from 'node:os'
+import { cpus, hostname, totalmem, uptime, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { VPS_IPC } from '@shared/constants/channels'
 import type {
@@ -12,12 +12,13 @@ import type {
   VpsFirewallResult,
   VpsManifest,
   VpsMetrics,
+  VpsRelayTarget,
   VpsStatus,
   VpsStep,
   VpsStepId,
   VpsSystemInfo
 } from '@shared/types/vps'
-import { parseScriptLine, passwordStrength, redact } from '@shared/utils/vps'
+import { parseScriptLine, passwordStrength, redact, SYSTEM_SSH_PORT } from '@shared/utils/vps'
 import { logger } from '../logger'
 import { getWindow } from '../window'
 import { adapter, currentPlatform, readManifest, removeManifest, writeManifest } from './config'
@@ -62,6 +63,16 @@ let manifest: VpsManifest | null = null
 let busy: VpsBusy = null
 let steps: VpsStep[] | null = null
 let serviceUp = false
+/** Does this computer's own SSH server (port 22) answer? For the relay target "system". */
+let systemSshUp = false
+
+const systemUser = (): string => {
+  try {
+    return userInfo().username
+  } catch {
+    return ''
+  }
+}
 let lastError: string | null = null
 let support: { ok: boolean; reason: string | null } = { ok: false, reason: 'Checking…' }
 let lockout: VpsStatus['lockout'] = null
@@ -132,6 +143,7 @@ export const status = (): VpsStatus => {
           username: live.username,
           port: live.port,
           accessMode: live.accessMode,
+          relayTarget: live.relayTarget ?? 'app',
           startedAt: live.startedAt,
           hostKeyFingerprint: live.hostKeyFingerprint,
           firewall: live.firewall
@@ -139,6 +151,7 @@ export const status = (): VpsStatus => {
       : null,
     passwordAvailable: !!(m?.state === 'running' && getPassword(m.username)),
     tunnel: tunnelStatus(),
+    systemLogin: { username: systemUser(), port: SYSTEM_SSH_PORT, listening: systemSshUp },
     passwordWeak: ((): boolean => {
       const pw = m?.state === 'running' ? getPassword(m.username) : null
       return !!pw && passwordStrength(pw) === 'weak'
@@ -152,9 +165,11 @@ export const status = (): VpsStatus => {
 /** Does the server answer? Updates the pushed status when that changed. */
 export const probe = async (): Promise<boolean> => {
   const before = serviceUp
+  const systemBefore = systemSshUp
   serviceUp = manifest?.state === 'running' ? await sshAnswers(manifest.port) : false
+  systemSshUp = await sshAnswers(SYSTEM_SSH_PORT)
   lockout = readLockout()
-  if (before !== serviceUp) push()
+  if (before !== serviceUp || systemBefore !== systemSshUp) push()
   return serviceUp
 }
 
@@ -163,7 +178,8 @@ const syncTunnel = (): void => {
   const m = manifest
   const platform = adapter()
   if (m?.state === 'running' && m.accessMode === 'relay' && platform) {
-    startTunnel(m.port, platform.serverDir, m.tunnelPort ?? null, port => {
+    const system = m.relayTarget === 'system'
+    startTunnel(system ? SYSTEM_SSH_PORT : m.port, system ? null : platform.serverDir, m.tunnelPort ?? null, port => {
       if (manifest && manifest.tunnelPort !== port) save({ ...manifest, tunnelPort: port })
     })
   } else {
@@ -428,6 +444,14 @@ export const revealPassword = (): string => {
 
 export const setAccessMode = (mode: VpsAccessMode): VpsStatus => {
   if (manifest) save({ ...manifest, accessMode: mode })
+  syncTunnel()
+  push()
+  return status()
+}
+
+/** Through the relay, log in to the app's account ('app') or to this computer's own SSH and accounts ('system'). */
+export const setRelayTarget = (target: VpsRelayTarget): VpsStatus => {
+  if (manifest) save({ ...manifest, relayTarget: target })
   syncTunnel()
   push()
   return status()

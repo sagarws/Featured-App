@@ -270,6 +270,7 @@ export const VPS_IPC = {
   changeLogin: 'vps:change-login',
   revealPassword: 'vps:reveal-password',
   setAccessMode: 'vps:set-access-mode',
+  setRelayTarget: 'vps:set-relay-target',
   clearSteps: 'vps:clear-steps',
   /** Push: VpsStatus, on every change. */
   status: 'vps:status'

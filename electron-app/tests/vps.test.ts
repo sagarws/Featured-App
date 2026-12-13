@@ -31,7 +31,9 @@ import {
   sshCommand,
   sshConfigJson,
   VPS_ALLOWED_SOURCES,
-  VPS_PASSWORD_ALPHABET
+  VPS_PASSWORD_ALPHABET,
+  isRelayTarget,
+  SYSTEM_SSH_PORT
 } from '../shared/utils/vps'
 import { macos } from '../electron/main/vps/platforms/macos'
 import { linux } from '../electron/main/vps/platforms/linux'
@@ -367,5 +369,14 @@ utun3      1380  <Link#20>                        10     0      1000       20   
       )
     ).toBe(1)
     expect(countEstablished('  TCP    192.168.1.5:2222   192.168.1.9:50000   ESTABLISHED\n  TCP    0.0.0.0:2222   0.0.0.0:0   LISTENING\n', 2222, 'win32')).toBe(1)
+  })
+})
+
+describe('relay target', () => {
+  it('accepts only the app account or the system SSH', () => {
+    expect(isRelayTarget('app')).toBe(true)
+    expect(isRelayTarget('system')).toBe(true)
+    for (const v of ['', 'root', 'System', 22, null, undefined]) expect(isRelayTarget(v)).toBe(false)
+    expect(SYSTEM_SSH_PORT).toBe(22)
   })
 })

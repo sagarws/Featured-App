@@ -119,14 +119,19 @@ export const setTunnelListener = (listener: () => void): void => {
 
 /**
  * Open (or keep open) the tunnel to the local SSH server on `sshPort`.
+ * `serverDir`: where the app's server writes sshd.log, followed for the wrong-password ban;
+ * null for the computer's own SSH server (its log is the system's, not ours to follow).
  * `preferredPort` / `onPort`: the public port is remembered so it stays the same.
  */
-export const startTunnel = (sshPort: number, serverDir: string, preferredPort: number | null, onPort: (port: number) => void): void => {
+export const startTunnel = (sshPort: number, serverDir: string | null, preferredPort: number | null, onPort: (port: number) => void): void => {
   const relay = REMOTE_SERVER.relay
   if (!relay || !relayHost(relay)) {
     set({ state: 'error', error: 'No relay server is configured (REMOTE_SERVER.relay).' })
     return
   }
+  // A running tunnel picks up a new target for the next visitor (target() is read per session),
+  // but the log follower must match it: restart when switching between app and system server.
+  if (host?.running && target !== sshPort) stopTunnel()
   target = sshPort
   if (host?.running) return
   let lastPort = preferredPort
@@ -153,13 +158,16 @@ export const startTunnel = (sshPort: number, serverDir: string, preferredPort: n
       }
     }
   })
-  try {
-    logOffset = existsSync(join(serverDir, 'sshd.log')) ? statSync(join(serverDir, 'sshd.log')).size : 0
-  } catch {
-    logOffset = 0
-  }
   if (logTimer) clearInterval(logTimer)
-  logTimer = setInterval(() => followLog(serverDir), LOG_POLL_MS)
+  logTimer = null
+  if (serverDir) {
+    try {
+      logOffset = existsSync(join(serverDir, 'sshd.log')) ? statSync(join(serverDir, 'sshd.log')).size : 0
+    } catch {
+      logOffset = 0
+    }
+    logTimer = setInterval(() => followLog(serverDir), LOG_POLL_MS)
+  }
   host.start()
 }
 

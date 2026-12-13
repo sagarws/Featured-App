@@ -43,7 +43,7 @@ import type {
   ThumbnailTimeout,
   WindowChoice
 } from '@shared/types/screenshot'
-import type { VpsAccessMode, VpsConvertOptions, VpsDisconnectOptions, VpsLoginChange, VpsMetrics, VpsNetwork, VpsStatus, VpsSystemInfo } from '@shared/types/vps'
+import type { VpsAccessMode, VpsConvertOptions, VpsDisconnectOptions, VpsLoginChange, VpsMetrics, VpsNetwork, VpsRelayTarget, VpsStatus, VpsSystemInfo } from '@shared/types/vps'
 import type { TerminalStatus } from '@shared/types/terminal'
 import type { TranscriptExportFormat, TranscriptJob, TranscriptLanguage, TranscriptModel, TranscriptModelInfo } from '@shared/types/transcriber'
 
@@ -368,6 +368,7 @@ const api = {
     changeLogin: (change: VpsLoginChange): Promise<Result<VpsStatus>> => ipcRenderer.invoke(VPS_IPC.changeLogin, change),
     revealPassword: (): Promise<Result<string>> => ipcRenderer.invoke(VPS_IPC.revealPassword),
     setAccessMode: (mode: VpsAccessMode): Promise<Result<VpsStatus>> => ipcRenderer.invoke(VPS_IPC.setAccessMode, mode),
+    setRelayTarget: (target: VpsRelayTarget): Promise<Result<VpsStatus>> => ipcRenderer.invoke(VPS_IPC.setRelayTarget, target),
     clearSteps: (): Promise<Result<VpsStatus>> => ipcRenderer.invoke(VPS_IPC.clearSteps),
     onStatus: (listener: (status: VpsStatus) => void): (() => void) => on(VPS_IPC.status, listener)
   }
