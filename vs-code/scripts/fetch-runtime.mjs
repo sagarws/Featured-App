@@ -7,6 +7,8 @@
  *   jniLibs/arm64-v8a/libtalloc.so         talloc 2.5.0 (LGPL-3.0), proot dependency
  *   jniLibs/arm64-v8a/libandroid-shmem.so  libandroid-shmem 0.7 (BSD-3-Clause), proot dependency
  *   assets/runtime/rootfs-aarch64.tgz.bin  Alpine Linux minirootfs 3.25.0 (MIT + per-package licenses)
+ *   assets/runtime/libmc-guardpage.so      built here from android/runtime-shim/guardpage.c (NDK clang,
+ *                                          musl target); preloaded in the runtime so OpenJDK can start
  *
  * Executables live in jniLibs because Android (targetSdk ≥ 29) only lets apps execute files
  * from the installed APK's native library directory, never from their writable data.
@@ -16,7 +18,7 @@
  * → Packages → .deb, and Alpine's detached signature (Natanael Copa,
  * 0482D84022F52DF1C4E7CD43293ACD0907D9495A). See ANDROID_RUNTIME_LIMITATIONS.md.
  *
- *   node scripts/fetch-runtime.mjs          (needs `tar` with xz support)
+ *   node scripts/fetch-runtime.mjs          (needs `tar` with xz support, and the NDK for the shim)
  */
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -103,5 +105,20 @@ try {
   console.log(`rootfs-aarch64.tgz.bin ${ROOTFS.sha256}  (${ROOTFS.url.split('/').pop()})`);
 } finally {
   rmSync(tmp, { recursive: true, force: true });
+}
+buildGuardShim();
+
+/** Compiles the guard-page shim (see android/runtime-shim/guardpage.c) with the project's NDK. */
+function buildGuardShim() {
+  const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || join(process.env.HOME, 'Library/Android/sdk');
+  const ndkVersion = /ndkVersion\s*=\s*"([^"]+)"/.exec(readFileSync(join(root, 'android/build.gradle'), 'utf8'))?.[1];
+  const host = process.platform === 'darwin' ? 'darwin-x86_64' : process.platform === 'win32' ? 'windows-x86_64' : 'linux-x86_64';
+  const clang = join(sdk, 'ndk', ndkVersion ?? '', 'toolchains/llvm/prebuilt', host, 'bin', process.platform === 'win32' ? 'clang.exe' : 'clang');
+  if (!ndkVersion || !existsSync(clang)) throw new Error(`NDK ${ndkVersion} not found at ${clang}`);
+  const out = join(ASSETS, 'libmc-guardpage.so');
+  execFileSync(clang, ['--target=aarch64-linux-musl', '-O2', '-fPIC', '-shared', '-nostdlib', '-fuse-ld=lld',
+    '-Wl,-z,max-page-size=16384', '-Wl,-soname,libmc-guardpage.so', '-Wl,--build-id=none', '-o', out,
+    join(root, 'android/runtime-shim/guardpage.c')]);
+  console.log(`libmc-guardpage.so     ${sha(readFileSync(out))}  (built from android/runtime-shim/guardpage.c)`);
 }
 if (!existsSync(join(JNI, 'libproot.so'))) process.exit(1);

@@ -89,21 +89,31 @@ class LocalGit(
 
   fun cancel(taskId: String) {
     cancelled[taskId] = true
+    // JGit only checks the flag between progress steps; while it waits on the network
+    // (e.g. GitHub preparing a large pack) nothing would stop it. Drop its connections.
+    CancellableHttp.abort(taskId)
   }
 
   fun cancelAll() {
-    cancelled.keys.forEach { cancelled[it] = true }
+    cancelled.keys.forEach { cancel(it) }
   }
 
   fun run(taskId: String, dir: File, op: String, a: JSONObject): String? {
     cancelled.remove(taskId)
+    CancellableHttp.task.set(taskId)
     try {
       return when (op) {
         "clone" -> clone(taskId, dir, a)
         "init" -> init(dir)
         else -> open(dir).use { r -> Git(r).use { g -> repoOp(taskId, g, prefixOf(r, dir), op, a) } }
       }
+    } catch (e: Throwable) {
+      // A dropped connection after Cancel surfaces as an I/O or transport error.
+      if (cancelled[taskId] == true && !(e is SshError && e.code == "CANCELLED")) throw SshError("CANCELLED", "Cancelled")
+      throw e
     } finally {
+      CancellableHttp.task.remove()
+      CancellableHttp.done(taskId)
       cancelled.remove(taskId)
     }
   }
@@ -269,20 +279,24 @@ class LocalGit(
     } catch (_: Exception) {
       throw SshError("INVALID_URL", "That is not a valid repository URL")
     }
-    val created = !dir.exists()
+    // Clone into a hidden staging folder and rename at the end, so that a clone cut short (cancel,
+    // error, or Android ending the app) never leaves a half-cloned project under the real name.
+    val staging = File(dir.parentFile, ".${dir.name}.cloning")
+    staging.deleteRecursively()
     try {
       val cmd = Git.cloneRepository()
         .setURI(url)
-        .setDirectory(dir)
+        .setDirectory(staging)
         .setCloneSubmodules(a.optBoolean("submodules", true))
         .setProgressMonitor(monitor(taskId))
       val branch = a.optString("branch")
       if (branch.isNotEmpty()) cmd.setBranch(branch)
       auth(taskId, cmd, a).call().close()
+      if (dir.exists()) dir.delete() // the empty folder the check above allowed
+      if (!staging.renameTo(dir)) throw SshError("FAILED", "Could not move the clone into ${dir.name}")
       return dir.path
     } catch (e: Throwable) {
-      // Leave nothing half-cloned behind.
-      if (created) dir.deleteRecursively() else dir.listFiles()?.forEach { it.deleteRecursively() }
+      staging.deleteRecursively()
       if (cancelled[taskId] == true) throw SshError("CANCELLED", "Clone cancelled")
       throw e
     }
@@ -587,5 +601,45 @@ class LocalGit(
       if (msg.contains("cancel", true)) return SshError("CANCELLED", "Cancelled")
       return SshError("FAILED", msg)
     }
+  }
+}
+
+/**
+ * JGit's HTTP connections, remembered per git task (the task runs on one thread) so that
+ * [LocalGit.cancel] can disconnect them: on Android that closes the socket and the blocked
+ * read fails at once.
+ */
+private object CancellableHttp : org.eclipse.jgit.transport.http.JDKHttpConnectionFactory() {
+  val task = ThreadLocal<String?>()
+  private val open = ConcurrentHashMap<String, MutableSet<java.net.HttpURLConnection>>()
+  private val wrapped = org.eclipse.jgit.transport.http.JDKHttpConnection::class.java
+    .getDeclaredField("wrappedUrlConnection").apply { isAccessible = true }
+
+  init {
+    org.eclipse.jgit.transport.HttpTransport.setConnectionFactory(this)
+  }
+
+  private class Conn : org.eclipse.jgit.transport.http.JDKHttpConnection {
+    constructor(url: java.net.URL) : super(url)
+    constructor(url: java.net.URL, proxy: java.net.Proxy) : super(url, proxy)
+  }
+
+  override fun create(url: java.net.URL): org.eclipse.jgit.transport.http.HttpConnection = track(Conn(url))
+
+  override fun create(url: java.net.URL, proxy: java.net.Proxy?): org.eclipse.jgit.transport.http.HttpConnection =
+    track(if (proxy == null) Conn(url) else Conn(url, proxy))
+
+  private fun track(c: Conn): Conn {
+    val id = task.get() ?: return c
+    (wrapped.get(c) as? java.net.HttpURLConnection)?.let { open.getOrPut(id) { ConcurrentHashMap.newKeySet() }.add(it) }
+    return c
+  }
+
+  fun abort(id: String) {
+    open.remove(id)?.forEach { try { it.disconnect() } catch (_: Throwable) {} }
+  }
+
+  fun done(id: String) {
+    open.remove(id)
   }
 }

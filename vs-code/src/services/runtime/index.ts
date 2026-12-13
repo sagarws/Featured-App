@@ -199,7 +199,7 @@ export async function checkTools(): Promise<ToolCheck[]> {
   // The executable must exist and the check must exit 0; only then is its first output line a version.
   const script = TOOLS.map(
     t =>
-      `printf '%s\\t' ${t.id}; if command -v ${t.check.split(' ')[0]} >/dev/null 2>&1 && v=$(${t.check} 2>/dev/null); then printf '%s' "$v" | head -1 | tr -d '\\n'; fi; echo`,
+      `printf '%s\\t' ${t.id}; if command -v ${t.check.split(' ')[0]} >/dev/null 2>&1 && v=$({ ${t.check}; } 2>/dev/null); then printf '%s' "$v" | head -1 | tr -d '\\n'; fi; echo`,
   ).join('; ');
   const r = await executeCommand(script, { timeoutMs: 120000 });
   const found = new Map(

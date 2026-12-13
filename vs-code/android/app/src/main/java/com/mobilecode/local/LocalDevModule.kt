@@ -409,13 +409,19 @@ class LocalDevModule(context: ReactApplicationContext) : NativeLocalDevSpec(cont
       p.outputStream.close()
       val decoder = Utf8Stream()
       val buf = ByteArray(16 * 1024)
-      p.inputStream.use { input ->
-        while (true) {
-          val n = input.read(buf)
-          if (n < 0) break
-          val text = stripProotNoise(decoder.decode(buf, n))
-          if (text.isNotEmpty()) emitRuntime(taskId, "output", text)
+      try {
+        p.inputStream.use { input ->
+          while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            val text = stripProotNoise(decoder.decode(buf, n))
+            if (text.isNotEmpty()) emitRuntime(taskId, "output", text)
+          }
         }
+      } catch (e: java.io.IOException) {
+        // runtimeCancel closed the pipe.
+        if (!tasks.containsKey(taskId)) throw SshError("CANCELLED", "Cancelled")
+        throw e
       }
       val code = p.waitFor()
       if (tasks.remove(taskId) == null) throw SshError("CANCELLED", "Cancelled")
@@ -427,7 +433,10 @@ class LocalDevModule(context: ReactApplicationContext) : NativeLocalDevSpec(cont
   }
 
   override fun runtimeCancel(taskId: String) {
-    tasks.remove(taskId)?.destroyForcibly()
+    val p = tasks.remove(taskId) ?: return
+    // The whole tree: Process.destroy only signals proot, and its guest (apk, npm, …) would keep running.
+    LinuxRuntime.pidOf(p)?.let(LinuxRuntime::killTree)
+    p.destroyForcibly()
   }
 
   override fun runtimeShellOpen(shellId: String, cols: Double, rows: Double, command: String, cwd: String, promise: Promise) =

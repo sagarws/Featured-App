@@ -78,6 +78,7 @@ Layout:
 ```
 android/app/src/main/java/com/mobilecode/ssh/   Kotlin SSH/SFTP/PTY module (sshj) + Keystore secrets
 android/app/src/main/java/com/mobilecode/local/ LocalDev module: app-storage files, JGit, PTY, LinuxRuntime, RuntimeService
+android/runtime-shim/                         guard-page preload for the runtime (lets OpenJDK start; see ANDROID_RUNTIME_LIMITATIONS.md)
 android/pty/                                     JNI forkpty library
 src/services/host, src/services/local, src/services/runtime   Local/Remote host abstraction, runtime + apk layer
 src/specs/NativeSsh.ts                           TurboModule spec

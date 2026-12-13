@@ -137,7 +137,12 @@ export function RuntimeScreen({ navigation }: ScreenProps<'Runtime'>) {
     } catch (e) {
       if (!(e instanceof SshError && e.code === 'CANCELLED'))
         setError(describeError(e));
-      else append('\n[cancelled]\n');
+      else
+        append(
+          /\b(apk (add|upgrade)|Install)\b/.test(title)
+            ? '\n[cancelled] apk stops without undoing: packages it had already unpacked stay on disk, unregistered. Install again to complete them, or install and then remove to clean up.\n'
+            : '\n[cancelled]\n',
+        );
     } finally {
       setTask(null);
       refresh();

@@ -92,6 +92,17 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        // Your own upload/release key. Set these in ~/.gradle/gradle.properties (never commit them):
+        //   MOBILECODE_RELEASE_STORE_FILE=/abs/path/release.keystore
+        //   MOBILECODE_RELEASE_STORE_PASSWORD=…  MOBILECODE_RELEASE_KEY_ALIAS=…  MOBILECODE_RELEASE_KEY_PASSWORD=…
+        if (project.hasProperty('MOBILECODE_RELEASE_STORE_FILE')) {
+            release {
+                storeFile file(MOBILECODE_RELEASE_STORE_FILE)
+                storePassword MOBILECODE_RELEASE_STORE_PASSWORD
+                keyAlias MOBILECODE_RELEASE_KEY_ALIAS
+                keyPassword MOBILECODE_RELEASE_KEY_PASSWORD
+            }
+        }
     }
     androidResources {
         // The runtime image is already gzip-compressed.
@@ -114,9 +125,14 @@ android {
             signingConfig signingConfigs.debug
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            // Signed with your release key when MOBILECODE_RELEASE_* is set (see signingConfigs);
+            // otherwise with the debug key, which is only good for local testing, never for publishing.
+            if (signingConfigs.findByName('release') != null) {
+                signingConfig signingConfigs.release
+            } else {
+                logger.warn("MobileCode: MOBILECODE_RELEASE_STORE_FILE not set, release build is signed with the DEBUG key (not for distribution)")
+                signingConfig signingConfigs.debug
+            }
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
         }

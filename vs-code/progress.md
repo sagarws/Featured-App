@@ -33,7 +33,8 @@ Samsung SM-E566B (SDK 37), debug build.
 | Runtime initialise (bundled, checksum-verified Alpine 3.25 rootfs) | ✅ | 0.3–0.64 s, both phones |
 | `pwd`, `ls`, create file in runtime | ✅ | both phones |
 | Package manager (apk): install from signed repos | ✅ | git, nodejs, npm, python3, py3-pip, bash, ripgrep installed on both |
-| Package manager UI: installed list, search, install/remove/update, live log, cancel | 🟡 | Tools → Install ran from the UI with live log and exit code on OnePlus; installed list parser rewritten for apk-tools 3 (unit-tested, not yet re-checked on device); remove/search/cancel not pressed yet |
+| Package manager UI: installed list, search, install/remove, live log | ✅ | OnePlus: Installed (13) list correct with versions/descriptions; base-system packages show "System" (removal refused); search `tree` → exact match first (ranking added); Install → live `apk add tree` log, `exit 0`, button turns to Remove; Remove → `apk del tree`, `exit 0` |
+| Package manager: Update all, Cancel | ✅ | Samsung: Update all → apk-tools 3.0.11→3.0.12, `exit 0`. Cancel was broken: the UI said ended but `proot`/`apk add chromium` kept running and chromium got fully installed; now kills the whole process tree, log ends `[cancelled]` with a note that apk keeps already-unpacked files, no processes left (ps). Leftovers on the test phone cleaned with install+remove |
 | Tool verification (shown only when the executable ran) | ✅ | Tools list on OnePlus; fixed a false "installed" for Java found on device |
 | git / node / npm / python / pip / bash versions | ✅ | 2.56.1 / v26.15.0 / 12.2.3 / 3.14.11 / 26.2.1 / 5.3.9 |
 | Project in runtime: git init+commit, `npm install express`, run server, HTTP from Node+Python | ✅ | OnePlus |
@@ -43,13 +44,21 @@ Samsung SM-E566B (SDK 37), debug build.
 | Claude CLI (official musl arm64 build inside the runtime) | ✅ runs · 🟡 sign-in | OnePlus: `claude --version` → `2.1.346 (Claude Code)`; "Start Claude CLI" in a local project opens the real TUI in the app (theme picker, then login-method screen). Signing in and an edit session not yet done (needs the owner's account) |
 | Clone GitHub repo on the phone (JGit, progress) | ✅ | OnePlus: Clone screen → `sagarws/Featured-App` (12 MB) cloned in ~30 s over LTE and opened; remote URL stored without credentials. Cancel not pressed yet |
 | GitHub token sign-in (Keystore-encrypted), commit + push to GitHub | ✅ | OnePlus: Settings → GitHub signed in as @sagarws (token masked, checked with api.github.com); no plaintext token in app storage (grep); explorer New file `test.md`, editor save, Git panel stage → commit → push; GitHub shows commit `bf8a5d5` "Add test.md from the MobileCode Android app" by sagarws (noreply email) with the file content |
-| New / Open local project, delete-from-phone with typed confirmation | 🟡 | Open verified on OnePlus; New/Delete not yet |
-| Offline (edit, commit, terminal without network) | ⬜ | not tested |
-| Remote SSH regression after the Host/Git refactor | ⬜ | not re-tested on a device (unit tests + typecheck pass) |
-| Open-source license notices in the app (GPL/LGPL components) | ⬜ | listed in ANDROID_RUNTIME_LIMITATIONS.md §4, no in-app screen yet |
+| New / Open local project, delete-from-phone with typed confirmation | ✅ | OnePlus: New → `demo-app` created with `.git` (HEAD → main), opened, Git panel "Working tree clean"; Delete with wrong name → "Type the project name exactly", nothing deleted; correct name → folder removed from disk and list |
+| Offline (edit, save, commit; push fails cleanly) | ✅ | OnePlus with mobile data off (Wi-Fi off, ping failed): edited `test.md`, saved (checked on disk), staged and committed (`main ↑1`); Push → "No internet connection" message, commit kept. The message text was then tidied (needs the new build to show). Terminal offline not separately captured |
+| Remote SSH regression after the Host/Git refactor | ✅ | Samsung → test sshd on the Mac (127.0.0.1:2299 via adb reverse, key-only): new host key blocked with "The server's identity changed (SHA256:cm74Xu…)" (matches the server), Forget pinned key → Trust → `Accepted publickey`; explorer lists the folder over SFTP; README edit saved (checked with cat on the Mac); Git stash/pop and commit `880b0b5` (checked with git log on the Mac); terminal shows `Darwin arm64` and the commit; close dialog says "on the server" |
+| Java (OpenJDK 21) in the runtime | ✅ | Samsung: failed with "Failed to mark memory page as executable" (SELinux execstack, see ANDROID_RUNTIME_LIMITATIONS.md §1); fixed with the guard-page preload; `java -version` 21.0.13.1, `java H.java` runs; Tools list shows it (tool check also fixed: it discarded versions printed on stderr) |
+| C/C++ toolchain | ✅ | Samsung: gcc 15.2.0 compiled a C file and the binary ran |
+| Runtime DNS on the Samsung | ✅ | was falling back to public resolvers: the active network listed no DNS while `rmnet0` had the carrier's; now taken from any internet-capable network; `nslookup github.com` OK |
+| Clone cancel | ✅ | Samsung, microsoft/vscode: Cancel did nothing while GitHub prepared the pack (stuck "Connecting" > 40 s); now drops JGit's HTTP connections, stops in < 2 s with no error. Clones now go to a hidden `.name.cloning` folder renamed on success (a clone cut short by Android left a half-cloned folder before) |
+| Open-source license notices in the app (GPL/LGPL components) | ✅ | Samsung: Settings → About → Open-source licenses lists all 11 components with license and source link (versions match the pinned files) |
+| Git panel: merge, stash (save/pop), set remote | ✅ | Samsung, remote project (CLI git): Stash → `stash@{0}: On main: wip readme` on the server, tree clean; Pop → change back, stash list empty. Local project (JGit, cloned `octocat/Hello-World`): Remote… shows origin, change saved to `.git/config` and restored; Stash asks for a commit identity when none is set, then stash/pop work (`refs/stash` created and removed); new branch `feature` + commit, switch to master, Merge feature → fast-forward (both at `aeca764`). Apply-keep and Delete stash not pressed |
+| Successful clone through the staging folder | ✅ | Samsung: `octocat/Hello-World` cloned, renamed into place (no `.cloning` left), opened |
+| 16 KB page-size compatibility (Google Play) | ✅ | Samsung (Android 16) warned that `libmcpty.so` had 4 KB LOAD alignment; fixed with `-z max-page-size=16384`; all arm64 libs in the APK verified 0x4000 with llvm-readelf; warning gone on relaunch |
+| Release build | 🟡 | `assembleRelease` builds (39.5 MB); signs with your key when `MOBILECODE_RELEASE_*` is set, else falls back to the debug key with a warning. No release key created; release APK not run on a device |
 
 Bugs found on device and fixed: commit-message box let the keyboard autocorrect "MobileCode" to "Mobile code" (autocorrect now off); Claude install failed with exit 126 because npm 12 blocks install scripts (now `--allow-scripts=@anthropic-ai/claude-code`); installed-package list misparsed apk-tools 3 output; PTY promise rejected with `kotlin.Unit` (terminal showed an error
-while running); `.gz` asset renamed by aapt (asset now `.tgz.bin`); workspaces bind missing on first
+while running); Home stacked twice after restoring the last project (Projects button now pops back); local projects said "on the server" in dialogs (now "on this phone"); `.gz` asset renamed by aapt (asset now `.tgz.bin`); workspaces bind missing on first
 run; Java tool shown as installed from its "command not found" output.
 
 ## Completed (and how each was tested)
@@ -129,8 +138,8 @@ run; Java tool shown as installed from its "command not found" output.
 ## Known issues
 - Two Unicode symbols Claude Code uses in its status line (`⏵⏵`) render as boxes in the terminal:
   Android's monospace font lacks those glyphs. Text and colours are otherwise correct.
-- Release builds are signed with the template debug key (`android/app/debug.keystore`): fine for
-  side-loading, replace before distributing.
+- Release builds fall back to the template debug key unless `MOBILECODE_RELEASE_*` properties
+  point at your own keystore (see `android/app/build.gradle`); create one before distributing.
 
 ## Bugs found and fixed during device testing
 1. Host-key pin lost when "Test" was pressed twice on a new connection.

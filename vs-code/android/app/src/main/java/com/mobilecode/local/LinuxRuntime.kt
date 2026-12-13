@@ -102,6 +102,18 @@ class LinuxRuntime(private val context: Context) {
     val link = File(rootfs, "root/projects")
     if (lstat(link) == null) try { Os.symlink(workspaces.path, link.path) } catch (_: ErrnoException) {}
     writeFakeProc()
+    installGuardShim()
+  }
+
+  /** Preloaded in the guest: keeps a guard page under thread stacks so OpenJDK can start (see guardpage.c). */
+  private val guardShim get() = File(rootfs, "usr/lib/mobilecode/libmc-guardpage.so")
+
+  private fun installGuardShim() {
+    val bytes = try { context.assets.open("runtime/libmc-guardpage.so").use { it.readBytes() } } catch (_: java.io.IOException) { return }
+    val f = guardShim
+    if (f.exists() && f.readBytes().contentEquals(bytes)) return
+    f.parentFile?.mkdirs()
+    File(f.path + ".tmp").apply { writeBytes(bytes); renameTo(f) }
   }
 
   // ── commands ─────────────────────────────────────────────────────────────
@@ -133,7 +145,10 @@ class LinuxRuntime(private val context: Context) {
     // Claude CLI on musl: use Alpine's ripgrep package (its bundled one is glibc-only).
     "USE_BUILTIN_RIPGREP" to "0",
     "MOBILECODE_RUNTIME" to "1",
-  )
+  ).apply {
+    // Only when present: musl refuses to start any program whose LD_PRELOAD library is missing.
+    if (guardShim.exists()) put("LD_PRELOAD", "/usr/lib/mobilecode/libmc-guardpage.so")
+  }
 
   fun shell(): String = if (File(rootfs, "bin/bash").exists()) "/bin/bash" else "/bin/sh"
 
@@ -188,11 +203,17 @@ class LinuxRuntime(private val context: Context) {
   // ── helpers ──────────────────────────────────────────────────────────────
 
   private fun dnsServers(): List<String> {
-    val cm = context.getSystemService(ConnectivityManager::class.java)
-    val lp = cm?.activeNetwork?.let { cm.getLinkProperties(it) }
-    val servers = lp?.dnsServers?.mapNotNull { it.hostAddress?.substringBefore('%') }.orEmpty()
-    // Offline or no DNS reported: public resolvers as a fallback (only used for names the user looks up).
-    return servers.ifEmpty { listOf("1.1.1.1", "8.8.8.8") }
+    val cm = context.getSystemService(ConnectivityManager::class.java) ?: return listOf("1.1.1.1", "8.8.8.8")
+    fun dnsOf(n: android.net.Network?) =
+      n?.let { cm.getLinkProperties(it) }?.dnsServers?.mapNotNull { it.hostAddress?.substringBefore('%') }.orEmpty()
+    // The active network first. Some phones report it without DNS servers while another
+    // internet-capable network (e.g. a second mobile interface) lists the carrier's; use those.
+    // Offline or none reported: public resolvers (only used for names the user looks up).
+    @Suppress("DEPRECATION")
+    val others = cm.allNetworks.asSequence()
+      .filter { cm.getNetworkCapabilities(it)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true }
+      .map(::dnsOf)
+    return (sequenceOf(dnsOf(cm.activeNetwork)) + others).firstOrNull { it.isNotEmpty() } ?: listOf("1.1.1.1", "8.8.8.8")
   }
 
   /** Android hides these from apps; programs (top, os.cpus(), ps) expect them. */
@@ -330,6 +351,42 @@ class LinuxRuntime(private val context: Context) {
 
   companion object {
     private val FAKE_PROC = listOf("stat", "loadavg", "uptime", "version", "vmstat")
+
+    /** PID of a started process: Android's java.lang.Process implementation keeps it in a private `pid` field. */
+    fun pidOf(p: Process): Int? {
+      var c: Class<*>? = p.javaClass
+      while (c != null) {
+        try {
+          return c.getDeclaredField("pid").apply { isAccessible = true }.getInt(p)
+        } catch (_: NoSuchFieldException) {
+          c = c.superclass
+        } catch (_: Throwable) {
+          return null
+        }
+      }
+      return null
+    }
+
+    /**
+     * SIGKILLs [root] and every descendant (proot's guests are its children; killing proot alone
+     * leaves e.g. `apk` running). Children are found from /proc/<pid>/stat; deepest first.
+     */
+    fun killTree(root: Int) {
+      val parent = HashMap<Int, Int>()
+      File("/proc").listFiles()?.forEach { d ->
+        val pid = d.name.toIntOrNull() ?: return@forEach
+        val stat = try { File(d, "stat").readText() } catch (_: Exception) { return@forEach }
+        // pid (comm) state ppid …  — comm may contain spaces/parentheses, so parse after the last ')'.
+        stat.substringAfterLast(')').trim().split(' ').getOrNull(1)?.toIntOrNull()?.let { parent[pid] = it }
+      }
+      val order = ArrayList<Int>()
+      fun walk(pid: Int) {
+        parent.filterValues { it == pid }.keys.forEach(::walk)
+        order += pid
+      }
+      walk(root)
+      for (pid in order) try { Os.kill(pid, android.system.OsConstants.SIGKILL) } catch (_: ErrnoException) {}
+    }
 
     fun sha256(input: InputStream): String {
       val md = MessageDigest.getInstance("SHA-256")

@@ -17,6 +17,8 @@ Status legend: **Verified** = run on a device by us, with the result recorded be
 | Android hides some `/proc` files from apps (`/proc/stat`, …) | proot-distro and Termux document it; we bind stand-ins when unreadable | Implemented; Node `os.cpus()` returned 8 (Verified) |
 | Android's seccomp kills `io_uring_setup` | libuv ≥ 1.45 would use it | `UV_USE_IO_URING=0` set; Node ran (Verified) |
 | Termux packages hard-code `/data/data/com.termux/files/usr` | Inspected the debs (RUNPATH, prefixes) | Cannot be used under another package name without rebuilding or path faking |
+| Android denies making the current thread's stack executable (SELinux `execstack`) | strace of `java -version` in the runtime (Samsung): HotSpot maps a page that the kernel merges into the guard-less JavaMain thread stack, then `mprotect(RWX)` → **EACCES**. The same calls from Python, away from a stack, succeed | OpenJDK could not start ("Failed to mark memory page as executable"). Fixed by `libmc-guardpage.so` (below) (Verified) |
+| Pages that are writable and executable are otherwise allowed (`execmem`) | Python `ctypes` mmap/mprotect RW→RX, RWX, W→WX in the runtime | Allowed (Verified); `READ_IMPLIES_EXEC` is ignored for 64-bit arm64 processes |
 
 ## 2. Approaches compared
 
@@ -73,6 +75,8 @@ Device (app-private)
 
 * Projects are visible at the same path in the explorer, the editor, JGit (Git panel) and the terminal, so there is a single copy of every file.
 * Guest processes get a clean environment (`env -i`). `LD_LIBRARY_PATH` for proot itself never leaks into the guest.
+* `LD_PRELOAD=/usr/lib/mobilecode/libmc-guardpage.so` is set in the guest (only when the file exists, since musl refuses to start programs with a missing preload). Source: `android/runtime-shim/guardpage.c`, built by `scripts/fetch-runtime.mjs` with the NDK for the musl target and installed into the rootfs on every start. It only turns `pthread_attr_setguardsize(…, 0)` into one page, so no thread stack can absorb a neighbouring mapping; that lets OpenJDK start (see §1).
+* Cancelling a task kills the whole process tree (proot and its guests). `apk` itself does not roll back when stopped (SIGINT or SIGKILL): its database stays consistent, but files of packages already unpacked remain unregistered until the package is installed (completes it) or installed and removed (cleans up). The log says so after a cancelled install. Unowned files are not deleted automatically, because npm/pip global installs (Claude CLI included) are unowned too.
 
 ## 4. Dependencies and licensing
 
@@ -81,6 +85,7 @@ Device (app-private)
 | proot (Termux fork) | 5.1.107.105 | packages.termux.dev. InRelease signature verified (key 5A897D96E57CF20C, "Termux Releases") → Packages SHA-256 → deb SHA-256, pinned in `scripts/fetch-runtime.mjs` | GPL-2.0-or-later | `libproot.so`, `libproot-loader.so` |
 | talloc | 2.5.0 | same chain | LGPL-3.0-or-later | `libtalloc.so` (DT_NEEDED/SONAME renamed from `libtalloc.so.2`, same length, no code changes) |
 | libandroid-shmem | 0.7 | same chain | BSD-3-Clause | `libandroid-shmem.so` |
+| guard-page shim | ours | built from `android/runtime-shim/guardpage.c` | same as the app | asset `runtime/libmc-guardpage.so` |
 | Alpine minirootfs | 3.25.0 aarch64 | dl-cdn.alpinelinux.org. Detached signature verified (Natanael Copa, 0482D84022F52DF1C4E7CD43293ACD0907D9495A), SHA-256 pinned, re-checked on the device before unpacking | Various (busybox GPL-2.0, musl MIT, apk-tools GPL-2.0, …) | asset |
 | Packages installed by the user | current Alpine | `apk` verifies RSA signatures against the keys in the rootfs | per package | downloaded on demand, not in the APK |
 | Claude CLI | npm `@anthropic-ai/claude-code` (2.1.346 at time of writing) | npm registry integrity (sha512) | Anthropic commercial terms | installed by the user on demand, not in the APK |
@@ -92,7 +97,7 @@ Device (app-private)
   * proot: https://github.com/termux/proot (with Termux's build recipe in termux-packages);
   * talloc: https://www.samba.org/ftp/talloc/;
   * Alpine package sources: https://gitlab.alpinelinux.org/alpine/aports.
-* An in-app "Open-source licenses" entry is still to do (see progress.md).
+* Settings → About → "Open-source licenses" lists each bundled component with its license and source link.
 * talloc is dynamically linked (LGPL relinking is satisfied by the separate `.so`).
 * We do not bundle Claude CLI. The user installs it from npm and signs in with their own account.
 
@@ -147,9 +152,11 @@ Device (app-private)
   * The runtime and projects live in app-private storage. Uninstalling the app deletes them; unpushed commits are lost.
   * Shared storage (`/sdcard`) is not mounted into the runtime.
 * **Network.**
-  * DNS servers come from the active network (verified on the OnePlus). When Android reports none, it falls back to 1.1.1.1 / 8.8.8.8; this happened on the Samsung (SDK 37), cause not yet investigated.
+  * DNS servers come from the active network, or else from another internet-capable network that lists some, or else 1.1.1.1 / 8.8.8.8. The Samsung (SDK 37) reported its active network without DNS while its second mobile interface (`rmnet0`) listed the carrier's; it now uses those (verified: `/etc/resolv.conf` shows the carrier resolvers, `nslookup github.com` answers). The OnePlus uses its carrier resolvers.
   * `localhost` servers are reachable from the phone's browser. They are not exposed to the LAN unless bound to `0.0.0.0` and the network allows it.
-* **ptrace.** Debuggers (gdb, strace) cannot run under proot. `/proc` is partly faked.
+* **ptrace.** proot emulates ptrace only partly: `strace -f` ran (with a "PTRACE_??? not supported" warning); gdb is not tested. `/proc` is partly faked.
+* **Executable stacks** are denied (see §1); programs that need one cannot run.
+* **16 KB pages.** All native libraries in the APK are linked with 16 KB LOAD alignment (Android 15+ devices, Google Play requirement); checked with `llvm-readelf`. They are stored compressed (`useLegacyPackaging`, needed so they exist as files to execute), which Android 16's debug-build checker reports as "Unknown error"; that does not affect the ELF alignment.
 * **CPU.** Only arm64-v8a builds carry the runtime. On other ABIs the screen reports "not available".
 * **Hard links** become symlinks (`--link2symlink`), because Android denies `link()`.
 
@@ -164,7 +171,7 @@ Both devices ran the debug build with no Termux installed. Checks were done insi
 | `pwd`, `ls`, `id`, `uname`, create a file | ✅ | ✅ |
 | `apk add git nodejs npm python3 py3-pip bash` (signed repos) | ✅ 309 s | ✅ 113 s (+ ripgrep) |
 | git 2.56.1 · node v26.15.0 · npm 12.2.3 · Python 3.14.11 · pip 26.2.1 · bash 5.3.9 | ✅ | ✅ |
-| DNS from the active network | fallback used | ✅ (carrier resolvers) |
+| DNS from the phone's networks | ✅ carrier resolvers (after the fix; public fallback before) | ✅ (carrier resolvers) |
 | In a project: `git init`/`commit`, `npm install express` (68 packages, 13 s), `node server.js`, HTTP GET from Node and Python | not run (device disconnected) | ✅ |
 | Files created in the runtime visible in the app's file explorer, Git panel status (JGit) correct | — | ✅ |
 | Interactive terminal in the app (PTY, prompt in project folder, Ctrl-C) | — | ✅ |
@@ -173,6 +180,10 @@ Both devices ran the debug build with no Termux installed. Checks were done insi
 | Claude CLI: `npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code`, `claude --version` | — | ✅ `2.1.346 (Claude Code)` |
 | Claude CLI interactive in the app ("Start Claude CLI", PTY in the project folder) | — | ✅ onboarding TUI renders, reaches the login-method screen; sign-in not done yet |
 | Disk use: rootfs with git, node, npm, python, pip, bash, ripgrep and Claude CLI | — | 646 MB (Claude package 309 MB) |
+| OpenJDK 21 (`openjdk21-jdk`): `java -version`, run `H.java` | ✅ 21.0.13.1 after the guard-page fix (failed before) | — |
+| C toolchain (`build-base`): gcc 15.2 compiles a C file; the binary runs in the runtime | ✅ | — |
+| Package manager UI: search, install, remove, update all, cancel | ✅ update all (apk-tools 3.0.11→3.0.12), cancel (process tree gone, `[cancelled]` in log) | ✅ search, install, remove |
+| Remote workspace over SSH after the local refactor (explorer, edit/save, Git stash/pop/commit, terminal, host-key change detection) | ✅ | — |
 
 Reproduce:
 
