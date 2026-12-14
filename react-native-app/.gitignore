@@ -89,3 +89,4 @@ yarn-error.log
 graphify-out
 # Chrome extension build output
 public/crome-extension-dist/
+.env.real
