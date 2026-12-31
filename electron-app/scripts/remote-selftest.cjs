@@ -108,6 +108,8 @@ check('viewer session active', out?.state === 'active')
 check('authorized device recorded', status.authorized.length === 1)
 
 // ── stats panel: open it, read fps / bitrate / input RTT ──
+await viewer.evaluate(`document.querySelector('button[aria-label="Session controls"]')?.click()`)
+await sleep(300)
 await viewer.evaluate(`(() => { const b = document.querySelector('button[aria-label="Connection statistics"]'); b?.click(); return !!b })()`)
 await sleep(4000)
 const statsText = await viewer.evaluate(`(() => { const el = [...document.querySelectorAll('div')].find(d => /fps ·/.test(d.textContent ?? '') && d.children.length >= 4); return el ? el.innerText : null })()`)

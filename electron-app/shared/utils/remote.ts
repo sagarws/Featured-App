@@ -1,4 +1,4 @@
-import { DEFAULT_REMOTE_PORT, DEFAULT_SESSION_MINUTES, DEVICE_ID_DIGITS, LEGACY_DEVICE_ID_PREFIX, MIN_PASSWORD_LENGTH, QUALITY_PROFILES, SESSION_MINUTES } from '../constants/remote'
+import { DEFAULT_CONTROLS_OPACITY, DEFAULT_REMOTE_PORT, DEFAULT_SESSION_MINUTES, DEVICE_ID_DIGITS, LEGACY_DEVICE_ID_PREFIX, MIN_CONTROLS_OPACITY, MIN_PASSWORD_LENGTH, QUALITY_PROFILES, SESSION_MINUTES } from '../constants/remote'
 import type {
   CodecPreference,
   HistoryEntry,
@@ -36,6 +36,7 @@ export const defaultRemoteSettings = (): RemoteSettings => ({
   keyboardMode: 'positional',
   mapModifiers: true,
   sendShortcuts: true,
+  controlsOpacity: DEFAULT_CONTROLS_OPACITY,
   rememberPasswords: true,
   relay: '',
   turnUrl: '',
@@ -119,6 +120,7 @@ export const sanitiseRemoteSettings = (raw: unknown): RemoteSettings => {
     keyboardMode: pick(v.keyboardMode, KEYBOARD_MODES, base.keyboardMode),
     mapModifiers: bool(v.mapModifiers, base.mapModifiers),
     sendShortcuts: bool(v.sendShortcuts, base.sendShortcuts),
+    controlsOpacity: typeof v.controlsOpacity === 'number' && Number.isFinite(v.controlsOpacity) ? Math.min(100, Math.max(MIN_CONTROLS_OPACITY, Math.round(v.controlsOpacity))) : base.controlsOpacity,
     rememberPasswords: bool(v.rememberPasswords, base.rememberPasswords),
     relay: normaliseRelay(v.relay),
     turnUrl: normaliseIceUrl(v.turnUrl),

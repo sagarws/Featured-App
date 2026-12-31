@@ -9,6 +9,9 @@ Sidebar → **Remote Desktop**: *Connect* (this device, connect, devices on the
 network / saved / recent), *Active sessions*, *Settings*, *Security*, *History*,
 *Diagnostics*. A session opens its own viewer window (full screen, fit /
 1:1, screen switcher, quality, clipboard, files, special keys, statistics).
+These controls sit behind one round button over the picture: click it to open
+them, drag it to move it (it settles on the nearest side and stays there next
+time). Its idle opacity is in *Settings → Control button* (15–100 %).
 
 ---
 
@@ -258,7 +261,7 @@ Cannot be done (OS restrictions — not simulated):
   controllable (on purpose), and Windows blocks input into windows running
   **as administrator** unless the app does too.
 - **⌘Tab / ⌘Space / Mission Control** on a *Mac viewer* are taken by macOS
-  before any app; use the toolbar's *Send keys* menu. On a Mac **host** they
+  before any app; use *Send keys* in the control button's panel. On a Mac **host** they
   work.
 - **macOS** lock screen / FileVault login: no injection or capture.
 - **Linux Wayland**: no injection (view only), capture via portal prompt.
@@ -312,7 +315,7 @@ Status as delivered: **none of these has been run on two physical machines.**
 
 | # | Test | Expected | Status |
 |---|---|---|---|
-| 1 | Connect PC1 → PC2 by ID on the LAN | Video in < 5 s, *Direct LAN* in toolbar | not run |
+| 1 | Connect PC1 → PC2 by ID on the LAN | Video in < 5 s, *Direct LAN* in the control panel | not run |
 | 2 | Connect with ID + password | No prompt on PC2, host bar appears | not run |
 | 3 | Request → Reject; Request → Allow (full / view only) | Matches choice; same verification code on both | not run |
 | 4 | Default 30 min | Warning at 25:00, disconnect at 30:00 on both sides | not run |
@@ -321,7 +324,7 @@ Status as delivered: **none of these has been run on two physical machines.**
 | 7 | Unattended: off by default; set password; revoke device | Revoked device refused even with password | not run |
 | 8 | All six quality levels while connected | Resolution/fps change without reconnect | not run |
 | 9 | Throttle network (e.g. `tc qdisc ... netem delay 80ms loss 2%`, Clumsy on Windows) | Auto steps down; input stays responsive | not run |
-| 10 | Full screen, toolbar auto-hide, Shift+Esc, emergency disconnect | As described | not run |
+| 10 | Full screen, control button (move, open, Disconnect), Shift+Esc | As described | not run |
 | 11 | VS Code: ⌘/Ctrl+C/V/S, ⌘/Ctrl+⇧P, Ctrl+\`, multi-cursor, Tab switching | All reach the remote IDE | not run |
 | 12 | Terminal typing (fast), mouse select, drag & drop, wheel scroll | No stuck keys, smooth | not run |
 | 13 | Clipboard both ways | Text arrives; nothing from before the session | not run |

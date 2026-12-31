@@ -60,6 +60,8 @@ export interface RemoteSettings {
   mapModifiers: boolean
   /** Send shortcuts such as ⌘W, ⌘Q, Ctrl+W to the remote computer instead of this app. */
   sendShortcuts: boolean
+  /** Idle opacity of the viewer's floating control button, percent (15–100). */
+  controlsOpacity: number
   /** "Remember password" in Connect: keep other computers' unattended passwords (OS-encrypted) after a successful connection. */
   rememberPasswords: boolean
 
@@ -287,6 +289,7 @@ export interface ViewerConfig {
   keyboardMode: KeyboardMode
   mapModifiers: boolean
   sendShortcuts: boolean
+  controlsOpacity: number
   clipboard: boolean
   fileTransfer: boolean
   hardwareAcceleration: boolean

@@ -12,6 +12,10 @@ export const LEGACY_DEVICE_ID_PREFIX = 'WD'
 /** TCP port for sessions; discovery uses the next one over UDP. */
 export const DEFAULT_REMOTE_PORT = 47800
 
+/** Idle opacity (percent) of the viewer's floating control button; never low enough to lose it. */
+export const DEFAULT_CONTROLS_OPACITY = 50
+export const MIN_CONTROLS_OPACITY = 15
+
 /** Protocol version spoken on the wire; a peer with another major version is refused. */
 export const REMOTE_PROTOCOL_VERSION = 1
 

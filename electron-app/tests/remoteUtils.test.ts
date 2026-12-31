@@ -62,6 +62,18 @@ describe('remote settings', () => {
   })
 })
 
+describe('control button opacity', () => {
+  it('stays between 15 and 100 percent', () => {
+    const opacity = (controlsOpacity: unknown) => sanitiseRemoteSettings({ controlsOpacity }).controlsOpacity
+    expect(opacity(undefined)).toBe(50)
+    expect(opacity('80')).toBe(50)
+    expect(opacity(NaN)).toBe(50)
+    expect(opacity(0)).toBe(15)
+    expect(opacity(72.4)).toBe(72)
+    expect(opacity(500)).toBe(100)
+  })
+})
+
 describe('device IDs and targets', () => {
   it('normalises the ways people type an ID', () => {
     expect(parseDeviceId('19304289')).toBe('19304289')

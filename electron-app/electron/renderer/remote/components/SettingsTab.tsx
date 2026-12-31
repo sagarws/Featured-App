@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { Button, Stack, Switch, TextField, Typography } from '@mui/material'
+import { Button, Slider, Stack, Switch, TextField, Typography } from '@mui/material'
 import toast from 'react-hot-toast'
-import { QUALITY_ORDER, QUALITY_PROFILES, SESSION_MINUTES } from '@shared/constants/remote'
+import { MIN_CONTROLS_OPACITY, QUALITY_ORDER, QUALITY_PROFILES, SESSION_MINUTES } from '@shared/constants/remote'
 import type { CodecPreference, IncomingFilePolicy, KeyboardMode, QualityPreset, QualityPriority, RemoteSettings, RemoteStatus } from '@shared/types/remote'
 import { Choice, Row, Section } from '../../screenshot/components/ui'
 
@@ -14,6 +14,7 @@ const SettingsTab = ({ status }: { status: RemoteStatus }) => {
   const [turnUrl, setTurnUrl] = useState(s.turnUrl)
   const [turnUser, setTurnUser] = useState(s.turnUsername)
   const [turnSecret, setTurnSecret] = useState('')
+  const [opacity, setOpacity] = useState(s.controlsOpacity)
 
   const update = async (patch: Partial<RemoteSettings>) => {
     const r = await api.updateSettings(patch)
@@ -39,7 +40,7 @@ const SettingsTab = ({ status }: { status: RemoteStatus }) => {
 
   return (
     <Stack spacing={3}>
-      <Section title='Screen quality' subtitle='What you see when you connect to another computer. Can be changed during a session from the viewer toolbar.'>
+      <Section title='Screen quality' subtitle='What you see when you connect to another computer. Can be changed during a session from the control button.'>
         <Row title='Default quality' hint={QUALITY_PROFILES[s.defaultQuality].hint}>
           <Choice<QualityPreset> value={s.defaultQuality} options={QUALITY_ORDER.map(q => ({ value: q, label: `${QUALITY_PROFILES[q].label} — ${QUALITY_PROFILES[q].hint}` }))} onChange={v => void update({ defaultQuality: v })} width={300} />
         </Row>
@@ -68,6 +69,25 @@ const SettingsTab = ({ status }: { status: RemoteStatus }) => {
         </Row>
         <Row title='Hardware acceleration' hint='Prefer the hardware video encoder/decoder where the computer has one (lower CPU and latency).'>
           <Switch checked={s.hardwareAcceleration} onChange={e => void update({ hardwareAcceleration: e.target.checked })} />
+        </Row>
+      </Section>
+
+      <Section title='Control button' subtitle='The round button over the remote screen. Click it for quality, full screen, files, keys and disconnect; drag it to move it.'>
+        <Row title='Opacity' hint='How visible the button is when you are not using it. It turns solid when you point at it. Changes open sessions too.'>
+          <Slider
+            aria-label='Control button opacity'
+            size='small'
+            min={MIN_CONTROLS_OPACITY}
+            max={100}
+            step={5}
+            value={opacity}
+            onChange={(_e, v) => setOpacity(v)}
+            onChangeCommitted={(_e, v) => void update({ controlsOpacity: v })}
+            sx={{ width: 180 }}
+          />
+          <Typography variant='body2' sx={{ width: 44, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+            {opacity}%
+          </Typography>
         </Row>
       </Section>
 

@@ -146,6 +146,7 @@ export class ViewerSession {
       keyboardMode: settings.keyboardMode,
       mapModifiers: settings.mapModifiers,
       sendShortcuts: settings.sendShortcuts,
+      controlsOpacity: settings.controlsOpacity,
       clipboard: this.clipboardAllowed && settings.clipboardSync,
       fileTransfer: this.fileTransfer,
       hardwareAcceleration: settings.hardwareAcceleration,

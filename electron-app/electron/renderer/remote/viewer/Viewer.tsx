@@ -6,13 +6,11 @@ import {
   Chip,
   CircularProgress,
   Divider,
-  IconButton,
   LinearProgress,
   ListItemText,
   Menu,
   MenuItem,
   Stack,
-  Tooltip,
   Typography
 } from '@mui/material'
 import {
@@ -32,9 +30,10 @@ import {
   TimerOutlined,
   VisibilityOutlined
 } from '@mui/icons-material'
-import { QUALITY_ORDER, QUALITY_PROFILES } from '@shared/constants/remote'
+import { DEFAULT_CONTROLS_OPACITY, QUALITY_ORDER, QUALITY_PROFILES } from '@shared/constants/remote'
 import type { FileTransferInfo, QualityPreset, QualityPriority, RemoteDisplay, RemotePermission, ViewerConfig, ViewerStats } from '@shared/types/remote'
 import { formatRemaining, mapModifierCode } from '@shared/utils/remote'
+import FloatingControls, { ControlRow } from './FloatingControls'
 import { useRemoteConnection } from './useRemoteConnection'
 
 /*
@@ -84,7 +83,9 @@ const Viewer = () => {
   const [priority, setPriority] = useState<QualityPriority>('readability')
   const [fit, setFit] = useState<Fit>('fit')
   const [fullscreen, setFullscreen] = useState(false)
-  const [toolbarShown, setToolbarShown] = useState(true)
+  const [controlsOpen, setControlsOpen] = useState(false)
+  // Set once the setting changes during the session; until then the config's value.
+  const [controlsOpacity, setControlsOpacity] = useState<number | null>(null)
   const [session, setSession] = useState<'active' | 'reconnecting' | 'ended'>('active')
   // The session is up but no picture after this long: the two networks cannot
   // open a video path (NAT / firewall). Say so instead of spinning forever.
@@ -188,7 +189,10 @@ const Viewer = () => {
           break
       }
     })
-    const offStatus = api.onStatus(status => setTransfers(status.transfers.filter(t => t.sessionId === config?.sessionId)))
+    const offStatus = api.onStatus(status => {
+      setTransfers(status.transfers.filter(t => t.sessionId === config?.sessionId))
+      setControlsOpacity(status.settings.controlsOpacity)
+    })
     return () => {
       off()
       offStatus()
@@ -320,6 +324,7 @@ const Viewer = () => {
 
   const onPointerDown = (e: ReactPointerEvent) => {
     area.current?.focus()
+    setControlsOpen(false)
     if (!canControl) return
     const b = button(e.button)
     const p = toPoint(e.clientX, e.clientY)
@@ -354,12 +359,11 @@ const Viewer = () => {
     return () => el.removeEventListener('wheel', onWheel)
   }, [canControl, schedule])
 
-  // ── fullscreen / toolbar ──
+  // ── fullscreen ──
   useEffect(() => {
     const onChange = () => {
       const on = !!document.fullscreenElement
       setFullscreen(on)
-      setToolbarShown(!on)
       const nav = navigator as Navigator & { keyboard?: { lock?: () => Promise<void>; unlock?: () => void } }
       // Keyboard Lock: lets Alt+Tab, the Windows key, Esc… reach the remote computer in full screen where the OS allows it.
       if (on) void nav.keyboard?.lock?.().catch(() => undefined)
@@ -372,20 +376,6 @@ const Viewer = () => {
   const toggleFullscreen = () => {
     if (document.fullscreenElement) void document.exitFullscreen()
     else void document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(() => area.current?.focus())
-  }
-
-  const hideTimer = useRef<number | null>(null)
-  const onMouseMoveAnywhere = (e: React.MouseEvent) => {
-    if (!fullscreen) return
-    if (e.clientY < 6) setToolbarShown(true)
-  }
-  const onToolbarLeave = () => {
-    if (!fullscreen) return
-    if (hideTimer.current) window.clearTimeout(hideTimer.current)
-    hideTimer.current = window.setTimeout(() => setToolbarShown(false), 1200)
-  }
-  const onToolbarEnter = () => {
-    if (hideTimer.current) window.clearTimeout(hideTimer.current)
   }
 
   // ── actions ──
@@ -466,119 +456,64 @@ const Viewer = () => {
   }
 
   return (
-    <Box sx={{ position: 'fixed', inset: 0, display: 'flex', flexDirection: 'column', bgcolor: '#0d0e12', color: '#fff' }} onMouseMove={onMouseMoveAnywhere}>
-      {/* ── toolbar ── */}
-      <Box
-        onMouseEnter={onToolbarEnter}
-        onMouseLeave={onToolbarLeave}
-        sx={{
-          position: fullscreen ? 'absolute' : 'relative',
-          top: 0,
-          left: 0,
-          right: 0,
-          zIndex: 10,
-          transform: toolbarShown ? 'none' : 'translateY(-100%)',
-          transition: 'transform .18s',
-          bgcolor: 'rgba(22,24,32,.96)',
-          borderBottom: '1px solid rgba(255,255,255,.08)',
-          px: 1.5,
-          py: 0.75
-        }}
+    <Box sx={{ position: 'fixed', inset: 0, display: 'flex', flexDirection: 'column', bgcolor: '#0d0e12', color: '#fff' }}>
+      {/* ── controls: one movable button, the panel opens beside it ── */}
+      <FloatingControls
+        open={controlsOpen}
+        onOpenChange={setControlsOpen}
+        opacity={controlsOpacity ?? config?.controlsOpacity ?? DEFAULT_CONTROLS_OPACITY}
+        statusColor={session !== 'active' || media !== 'connected' ? 'warning.main' : 'success.main'}
+        alert={remaining !== null && remaining < 5 * 60_000 && session !== 'ended' ? formatRemaining(remaining) : null}
       >
-        <Stack direction='row' alignItems='center' spacing={1} sx={{ minHeight: 40 }}>
-          <Box sx={{ width: 9, height: 9, borderRadius: '50%', flexShrink: 0, bgcolor: session !== 'active' || media !== 'connected' ? 'warning.main' : 'success.main' }} />
-          <Box sx={{ minWidth: 0, mr: 1 }}>
-            <Typography noWrap sx={{ fontSize: 13.5, fontWeight: 600, lineHeight: 1.2 }}>
-              {config?.peerName ?? 'Connecting…'}
-            </Typography>
-            <Typography noWrap sx={{ fontSize: 11, color: 'rgba(255,255,255,.55)' }}>
-              {config?.peerId} · {session === 'reconnecting' ? 'Reconnecting…' : media === 'connected' ? (stats?.route === 'lan' ? 'Direct LAN' : stats?.route === 'relay' ? 'Via TURN relay' : 'Connected') : 'Starting video…'}
-            </Typography>
-          </Box>
-          {permission === 'view' && <Chip size='small' icon={<VisibilityOutlined />} label='View only' color='info' variant='outlined' />}
-          {remaining !== null && (
+        <Box sx={{ px: 1.25, pt: 0.5, pb: 1 }}>
+          <Typography noWrap sx={{ fontSize: 13.5, fontWeight: 600, lineHeight: 1.3 }}>
+            {config?.peerName ?? 'Connecting…'}
+          </Typography>
+          <Typography noWrap sx={{ fontSize: 11, color: 'rgba(255,255,255,.6)' }}>
+            {config?.peerId} · {session === 'ended' ? 'Ended' : session === 'reconnecting' ? 'Reconnecting…' : media === 'connected' ? (stats?.route === 'lan' ? 'Direct LAN' : stats?.route === 'relay' ? 'Via TURN relay' : 'Connected') : 'Starting video…'}
+          </Typography>
+          <Stack direction='row' spacing={0.75} sx={{ mt: 1 }}>
             <Chip
               size='small'
               icon={<TimerOutlined />}
-              label={formatRemaining(remaining)}
-              color={remaining < 5 * 60_000 ? 'warning' : 'default'}
+              label={remaining === null ? 'Unlimited' : formatRemaining(remaining)}
+              color={remaining !== null && remaining < 5 * 60_000 ? 'warning' : 'default'}
               variant='outlined'
               sx={{ fontVariantNumeric: 'tabular-nums', color: '#fff' }}
             />
-          )}
-          {expiresAt === null && <Chip size='small' icon={<TimerOutlined />} label='Unlimited' variant='outlined' sx={{ color: 'rgba(255,255,255,.7)' }} />}
-          <Box sx={{ flex: 1 }} />
-
-          {displays.length > 1 && (
-            <Tooltip title='Screen'>
-              <Button size='small' color='inherit' startIcon={<MonitorOutlined />} onClick={e => setMenu({ kind: 'display', anchor: e.currentTarget })}>
-                {display?.label ?? 'Screen'}
-              </Button>
-            </Tooltip>
-          )}
-          <Tooltip title='Quality'>
-            <Button size='small' color='inherit' startIcon={<SpeedOutlined />} onClick={e => setMenu({ kind: 'quality', anchor: e.currentTarget })}>
-              {QUALITY_PROFILES[quality].label}
-            </Button>
-          </Tooltip>
-          <Tooltip title={fit === 'fit' ? 'Actual size (1:1 pixels)' : 'Fit to window'}>
-            <IconButton size='small' color='inherit' onClick={() => setFit(f => (f === 'fit' ? 'actual' : 'fit'))}>
-              {fit === 'fit' ? <OneKOutlined fontSize='small' /> : <FitScreenOutlined fontSize='small' />}
-            </IconButton>
-          </Tooltip>
-          <Tooltip title={fullscreen ? 'Exit full screen (Shift+Esc)' : 'Full screen'}>
-            <IconButton size='small' color='inherit' onClick={toggleFullscreen}>
-              {fullscreen ? <FullscreenExitOutlined fontSize='small' /> : <FullscreenOutlined fontSize='small' />}
-            </IconButton>
-          </Tooltip>
-          {config?.clipboard && (
-            <Tooltip title='Clipboard'>
-              <IconButton size='small' color='inherit' onClick={e => setMenu({ kind: 'clipboard', anchor: e.currentTarget })}>
-                <ContentPasteGoOutlined fontSize='small' />
-              </IconButton>
-            </Tooltip>
-          )}
-          {config?.fileTransfer && (
-            <Tooltip title={permission === 'control' ? 'Send files' : 'Sending files needs full control'}>
-              <span>
-                <IconButton size='small' color='inherit' disabled={permission !== 'control' || session !== 'active'} onClick={() => void sendFiles()}>
-                  <AttachFileOutlined fontSize='small' />
-                </IconButton>
-              </span>
-            </Tooltip>
-          )}
-          <Tooltip title='Send keys'>
-            <span>
-              <IconButton size='small' color='inherit' disabled={!canControl} onClick={e => setMenu({ kind: 'keys', anchor: e.currentTarget })}>
-                <KeyboardOutlined fontSize='small' />
-              </IconButton>
-            </span>
-          </Tooltip>
-          <Tooltip title={showLocalCursor ? 'Hide my cursor (show only the remote one)' : 'Show my cursor too'}>
-            <IconButton size='small' color={showLocalCursor ? 'primary' : 'inherit'} onClick={() => setShowLocalCursor(s => !s)}>
-              <MouseOutlined fontSize='small' />
-            </IconButton>
-          </Tooltip>
-          <Tooltip title='Connection statistics'>
-            <IconButton size='small' color={showStats ? 'primary' : 'inherit'} onClick={() => setShowStats(s => !s)}>
-              <InsightsOutlined fontSize='small' />
-            </IconButton>
-          </Tooltip>
-          <Divider orientation='vertical' flexItem sx={{ borderColor: 'rgba(255,255,255,.12)', mx: 0.5 }} />
-          <Button size='small' variant='contained' color='error' startIcon={<CallEndRounded />} onClick={disconnect}>
-            Disconnect
-          </Button>
-        </Stack>
-      </Box>
-
-      {/* Always-visible emergency disconnect while the toolbar is hidden. */}
-      {fullscreen && !toolbarShown && (
-        <Tooltip title='Disconnect'>
-          <IconButton onClick={disconnect} size='small' sx={{ position: 'absolute', top: 8, right: 8, zIndex: 11, bgcolor: 'rgba(220,38,38,.75)', color: '#fff', '&:hover': { bgcolor: 'error.main' } }}>
-            <CallEndRounded fontSize='small' />
-          </IconButton>
-        </Tooltip>
-      )}
+            {permission === 'view' && <Chip size='small' icon={<VisibilityOutlined />} label='View only' color='info' variant='outlined' />}
+          </Stack>
+        </Box>
+        <Divider sx={{ mb: 0.5 }} />
+        {displays.length > 1 && <ControlRow icon={<MonitorOutlined fontSize='small' />} label='Screen' value={display?.label} onClick={e => setMenu({ kind: 'display', anchor: e.currentTarget })} />}
+        <ControlRow icon={<SpeedOutlined fontSize='small' />} label='Quality' value={QUALITY_PROFILES[quality].label} onClick={e => setMenu({ kind: 'quality', anchor: e.currentTarget })} />
+        <ControlRow
+          icon={fit === 'fit' ? <OneKOutlined fontSize='small' /> : <FitScreenOutlined fontSize='small' />}
+          label={fit === 'fit' ? 'Actual size (1:1)' : 'Fit to window'}
+          onClick={() => setFit(f => (f === 'fit' ? 'actual' : 'fit'))}
+        />
+        <ControlRow
+          icon={fullscreen ? <FullscreenExitOutlined fontSize='small' /> : <FullscreenOutlined fontSize='small' />}
+          label={fullscreen ? 'Exit full screen' : 'Full screen'}
+          value={fullscreen ? 'Shift+Esc' : undefined}
+          onClick={toggleFullscreen}
+        />
+        {config?.clipboard && <ControlRow icon={<ContentPasteGoOutlined fontSize='small' />} label='Clipboard' onClick={e => setMenu({ kind: 'clipboard', anchor: e.currentTarget })} />}
+        {config?.fileTransfer && (
+          <ControlRow
+            icon={<AttachFileOutlined fontSize='small' />}
+            label='Send files'
+            value={permission === 'control' ? undefined : 'Needs control'}
+            disabled={permission !== 'control' || session !== 'active'}
+            onClick={() => void sendFiles()}
+          />
+        )}
+        <ControlRow icon={<KeyboardOutlined fontSize='small' />} label='Send keys' disabled={!canControl} onClick={e => setMenu({ kind: 'keys', anchor: e.currentTarget })} />
+        <ControlRow icon={<MouseOutlined fontSize='small' />} label='Show my cursor too' value={showLocalCursor ? 'On' : 'Off'} active={showLocalCursor} onClick={() => setShowLocalCursor(v => !v)} />
+        <ControlRow icon={<InsightsOutlined fontSize='small' />} label='Connection statistics' value={showStats ? 'On' : 'Off'} active={showStats} onClick={() => setShowStats(v => !v)} />
+        <Divider sx={{ my: 0.5 }} />
+        <ControlRow icon={<CallEndRounded fontSize='small' />} label='Disconnect' danger onClick={disconnect} />
+      </FloatingControls>
 
       {/* ── the remote screen ── */}
       <Box
@@ -706,7 +641,7 @@ const Viewer = () => {
       )}
 
       {(notice || inputProblem || bench.result) && (
-        <Stack spacing={1} sx={{ position: 'absolute', top: fullscreen ? 12 : 64, left: '50%', transform: 'translateX(-50%)', zIndex: 9, width: 'min(640px, 90%)' }}>
+        <Stack spacing={1} sx={{ position: 'absolute', top: 12, left: '50%', transform: 'translateX(-50%)', zIndex: 9, width: 'min(640px, 90%)' }}>
           {inputProblem && permission === 'control' && <Alert severity='warning'>The remote computer cannot be controlled right now: {inputProblem}</Alert>}
           {notice && (
             <Alert severity={notice.severity} onClose={() => setNotice(null)}>
