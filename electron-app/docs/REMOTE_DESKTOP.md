@@ -207,8 +207,14 @@ built or run on those OSes.
   request; `contentHint: 'text'` (sharp code) or `'motion'`; encoder sizes
   always even so Chromium never silently falls back to the software encoder
   (found and fixed during testing: odd sizes like 733×476 did).
-- Receiver `jitterBufferTarget = 0`; mouse moves coalesced to one per frame on
-  an unordered, no-retransmit data channel (a lost move is superseded, never
+- **Instant pointer** (viewer controls, on by default): the remote cursor is
+  part of the video, so it trails the hand by the network + video delay. While
+  the mouse moves the viewer shows this computer's own pointer; at rest it
+  hides again and the remote cursor (with its real shape) is the only one. The
+  remote arrow can still be seen trailing during a move: Electron 43 ignores
+  `cursor: 'never'` in getDisplayMedia, so it cannot be left out of the video.
+- Receiver `jitterBufferTarget = 0`; mouse moves sent as the mouse reports them
+  (`pointerrawupdate`, at most one per 8 ms) on an unordered, no-retransmit data channel (a lost move is superseded, never
   waited for); clicks/keys on an ordered reliable channel.
 - Auto quality: WebRTC congestion control plus a step-down ladder
   (native → 1080p30 → 900p24 → 720p18 → 480p12) when the encoder reports

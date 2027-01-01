@@ -65,6 +65,11 @@ const percentile = (values: number[], p: number): number => {
   return sorted[Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length))] ?? 0
 }
 
+/** Fastest pointer-move rate to the host (a 1000 Hz mouse would flood it); the last position always goes out. */
+const MOVE_INTERVAL_MS = 8
+/** After the last move, keep the local pointer this long (plus the measured delay) so the picture can catch up. */
+const POINTER_SETTLE_MS = 250
+
 const Viewer = () => {
   const api = window.printAgent.remote
   const [config, setConfig] = useState<ViewerConfig | null>(null)
@@ -109,8 +114,14 @@ const Viewer = () => {
   const [secureAgent, setSecureAgent] = useState(false)
   const [secureUrl, setSecureUrl] = useState<string | null>(null)
   const secureImg = useRef<HTMLImageElement | null>(null)
-  // The remote cursor is in the picture; a second (local) arrow on top is confusing.
-  const [showLocalCursor, setShowLocalCursor] = useState(false)
+  // The remote cursor is part of the picture (Chromium cannot leave it out), so it is
+  // always a network + video delay behind the hand. Instant pointer: while the mouse
+  // moves, this computer's own pointer shows; at rest, only the remote one (with its
+  // real shape: text, resize…) once the picture has caught up.
+  const [instantPointer, setInstantPointer] = useState(true)
+  const [pointerMoving, setPointerMoving] = useState(false)
+  const settleTimer = useRef<number | null>(null)
+  const latestStats = useRef<ViewerStats | null>(null)
   const [bench, setBench] = useState<{ running: boolean; progress: number; result: string | null }>({ running: false, progress: 0, result: null })
 
   // ── load ──
@@ -289,6 +300,7 @@ const Viewer = () => {
 
   const lastPoint = useRef<{ x: number; y: number }>({ x: 0.5, y: 0.5 })
   const pendingMove = useRef<{ x: number; y: number } | null>(null)
+  const lastMoveAt = useRef(0)
   const pendingWheel = useRef({ dx: 0, dy: 0 })
   const frame = useRef<number | null>(null)
   const seq = useRef(0)
@@ -298,6 +310,7 @@ const Viewer = () => {
     const p = pendingMove.current
     if (p) {
       pendingMove.current = null
+      lastMoveAt.current = performance.now()
       sendMove(p.x, p.y, ++seq.current)
     }
     const w = pendingWheel.current
@@ -311,14 +324,48 @@ const Viewer = () => {
     if (frame.current === null) frame.current = requestAnimationFrame(flush)
   }, [flush])
 
-  const onPointerMove = (e: ReactPointerEvent) => {
-    if (!canControl) return
-    const p = toPoint(e.clientX, e.clientY)
-    if (!p) return
-    lastPoint.current = p
-    pendingMove.current = p
-    schedule()
-  }
+  const moveTo = useCallback(
+    (clientX: number, clientY: number) => {
+      if (!canControl) return
+      const p = toPoint(clientX, clientY)
+      if (!p) return
+      // The same position arrives twice: as pointerrawupdate, then as pointermove.
+      if (p.x === lastPoint.current.x && p.y === lastPoint.current.y) return
+      lastPoint.current = p
+
+      setPointerMoving(true)
+      if (settleTimer.current !== null) window.clearTimeout(settleTimer.current)
+      const behind = (latestStats.current?.rttMs ?? 0) + (latestStats.current?.jitterBufferMs ?? 0)
+      settleTimer.current = window.setTimeout(() => setPointerMoving(false), POINTER_SETTLE_MS + behind)
+
+      if (performance.now() - lastMoveAt.current >= MOVE_INTERVAL_MS) {
+        pendingMove.current = null
+        lastMoveAt.current = performance.now()
+        sendMove(p.x, p.y, ++seq.current)
+      } else {
+        pendingMove.current = p
+        schedule()
+      }
+    },
+    [canControl, toPoint, sendMove, schedule]
+  )
+  useEffect(
+    () => () => {
+      if (settleTimer.current !== null) window.clearTimeout(settleTimer.current)
+    },
+    []
+  )
+
+  const onPointerMove = (e: ReactPointerEvent) => moveTo(e.clientX, e.clientY)
+
+  // pointermove waits for the next frame; pointerrawupdate comes as the mouse reports it (React has no prop for it).
+  useEffect(() => {
+    const el = area.current
+    if (!el) return
+    const onRaw = (e: Event) => moveTo((e as PointerEvent).clientX, (e as PointerEvent).clientY)
+    el.addEventListener('pointerrawupdate', onRaw)
+    return () => el.removeEventListener('pointerrawupdate', onRaw)
+  }, [moveTo])
 
   const button = (b: number): 0 | 1 | 2 | null => (b === 0 ? 0 : b === 1 ? 1 : b === 2 ? 2 : null)
 
@@ -404,7 +451,6 @@ const Viewer = () => {
   const disconnect = () => window.close()
 
   // Benchmark: one stats sample a second for 30 s, then averages and 95th percentiles.
-  const latestStats = useRef<ViewerStats | null>(null)
   useEffect(() => {
     latestStats.current = stats
   }, [stats])
@@ -509,7 +555,7 @@ const Viewer = () => {
           />
         )}
         <ControlRow icon={<KeyboardOutlined fontSize='small' />} label='Send keys' disabled={!canControl} onClick={e => setMenu({ kind: 'keys', anchor: e.currentTarget })} />
-        <ControlRow icon={<MouseOutlined fontSize='small' />} label='Show my cursor too' value={showLocalCursor ? 'On' : 'Off'} active={showLocalCursor} onClick={() => setShowLocalCursor(v => !v)} />
+        <ControlRow icon={<MouseOutlined fontSize='small' />} label='Instant pointer' value={instantPointer ? 'On' : 'Off'} active={instantPointer} onClick={() => setInstantPointer(v => !v)} />
         <ControlRow icon={<InsightsOutlined fontSize='small' />} label='Connection statistics' value={showStats ? 'On' : 'Off'} active={showStats} onClick={() => setShowStats(v => !v)} />
         <Divider sx={{ my: 0.5 }} />
         <ControlRow icon={<CallEndRounded fontSize='small' />} label='Disconnect' danger onClick={disconnect} />
@@ -530,7 +576,7 @@ const Viewer = () => {
         onPointerDown={onPointerDown}
         onPointerUp={onPointerUp}
         onContextMenu={e => e.preventDefault()}
-        sx={{ flex: 1, minHeight: 0, position: 'relative', outline: 'none', overflow: fit === 'actual' ? 'auto' : 'hidden', cursor: !canControl ? 'not-allowed' : showSecure || showLocalCursor ? 'default' : 'none', userSelect: 'none' }}
+        sx={{ flex: 1, minHeight: 0, position: 'relative', outline: 'none', overflow: fit === 'actual' ? 'auto' : 'hidden', cursor: !canControl ? 'not-allowed' : showSecure || inputProblem || (instantPointer && pointerMoving) ? 'default' : 'none', userSelect: 'none' }}
       >
         <Box
           component='video'
